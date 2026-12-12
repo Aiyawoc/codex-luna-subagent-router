@@ -2,11 +2,58 @@
 
 [简体中文](README.md) | **English**
 
-**Keep the Lead model selected by the user, and delegate suitable subtasks to lower-cost Workers that are still sufficient for the job.**
+Agent Router selects a cost-effective Codex Worker for each subtask. Your Lead keeps final decisions and verification. Independent tasks can run concurrently.
 
-**Agent Router** is a cost-first SubAgent routing Skill for Codex. It can choose **Luna / Sol / Astra + reasoning effort** per task, plan a whole workload, run independent Workers concurrently, calibrate routing from verified outcomes, and optionally track main/child token usage.
+| Version | Choose this for | Setup |
+|---|---|---|
+| **[v2.9.5-rc.4 prerelease](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4)** | GPT-6.3 Astra, per-model context budgets and lightweight delegation statistics | [Copy the installation prompt](#installation-prompt) · [Manual installation](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/README.en.md#manual-installation) |
+| **[v2.9.3 stable](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3)** | The stable code on `main` | [Stable installation prompt](#quick-start) · [Changelog](CHANGELOG.md) |
 
-Current stable release: [**v2.9.3**](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
+## GPT-6.3 Astra prerelease
+
+RC.4 updates `astra_high`, `astra_xhigh` and `astra_max` to `gpt-6.3-astra`. All 13 role names, the Lead, routing mode, concurrency limit and accounting choices carry over. Adaptive routing uses Luna, Sol and Astra, with Terra max available for eligible tasks. Using Astra 6.3 with ChatGPT sign-in in Codex CLI requires CLI 0.177.1 or later. Actual model and effort availability depends on the client and account.
+
+### Installation prompt
+
+Copy this entire block into local Codex for either a new installation or an upgrade.
+
+```text
+Install or upgrade Agent Router ($codex-luna-subagent-router) to the specific prerelease v2.9.5-rc.4.
+https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4
+
+1. Identify the OS, native CPU architecture and target scope. Download the matching router-2.9.5-rc.4-<platform> complete archive and its .sha256 file. Verify the filename and SHA-256 before extracting to a separate directory. Avoid latest, source archives and plugin bundles. If a plugin owns the scope, follow this release's plugin migration guide and avoid a second installation.
+2. Run doctor --verify and inspect_guided_install --json with the new package's bin/router (bin\router.cmd on Windows). Add --project-root <path> to the inventory for a project install. Stop before writing if verification fails or configuration is corrupt.
+3. For a new installation use fresh. If already installed, ask me to choose upgrade or fresh before replacement unless I already specified it. Use install --global or install --project <path> with the selected --install-mode.
+4. Follow references/codex-guided-install.md in the bundle. On upgrade preserve explicit settings including disabled options, custom profiles, hooks and ledgers. Ask only about pending choices. For fresh setup explain and confirm delegation permission, routing mode, concurrency, outcome calibration, token accounting and summaries, Default structured questions and the optional decision provider, in that order. Keep historical data. Do not grant trust, request secrets or make paid calls.
+5. From the installed path verify VERSION, doctor --verify, inspect_guided_install --install-mode upgrade --json and route_advisor context. Check all 13 managed profiles, including astra_high, astra_xhigh and astra_max on gpt-6.3-astra. Check budgets using the confirmed billing mode or --billing auto if unknown. Leave the Lead and global context window unchanged.
+6. Report the version, path, preserved settings, per-model input budgets and pending steps. Report local checks and actual account availability separately. Flag anything unverified.
+```
+
+### RC.4 downloads and budgets
+
+| OS | CPU | Complete package | Checksum |
+|---|---|---|---|
+| macOS | Apple Silicon | [router-2.9.5-rc.4-macos-arm64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz.sha256) |
+| macOS | Intel | [router-2.9.5-rc.4-macos-x64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz.sha256) |
+| Windows | x64 | [router-2.9.5-rc.4-windows-x64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip.sha256) |
+| Windows | ARM64 | [router-2.9.5-rc.4-windows-arm64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip.sha256) |
+
+[Checksums](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/SHA256SUMS) · [Plugin installation and migration](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/skills/codex-luna-subagent-router/references/plugin-install.md) · [Full RC.4 README](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/README.en.md) · [Release notes and examples](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/docs/v2.9.5-rc.4-release-notes.md)
+
+All values are in tokens. Router starts with 90% of the model's default window. API Standard pricing moves the whole request to long-context rates above 272,000 input tokens. For API keys and unknown billing, Router also leaves 16,000 tokens of headroom below that threshold and caps the budget at 256,000.
+
+| Worker model | Codex default | Codex maximum | ChatGPT sign-in budget | API key or unknown budget |
+|---|---:|---:|---:|---:|
+| `gpt-6-luna` | 272,000 | 872,000 | 244,800 | 244,800 |
+| `gpt-6.1-terra` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.2-sol` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.3-astra` | 272,000 | 872,000 | 244,800 | 244,800 |
+
+Use `bin/router route_advisor context` to see local budgets. Pass `--billing chatgpt` or `--billing api_key` when confirmed, or `--billing auto` if unknown. The planner checks estimated input per request and splits batches or flags oversized tasks. Budgets leave global settings unchanged and cannot guarantee actual charges. ChatGPT usage follows plan and credit rules.
+
+## Stable v2.9.3
+
+The features, commands and installation steps below apply to stable. For Astra 6.3 use the [RC.4 prompt](#installation-prompt) above.
 
 **v2.9.3 Stable hotfix** corrects a macOS Keychain SIGSEGV on reading/updating an existing API credential. It retains the v2.9.2 Decisions API Shadow, seven-question onboarding and v2.9.1 reliability improvements without changing actual Worker routing. See [hotfix notes](docs/v2.9.3-release-notes.md) and [acceptance boundary](docs/v2.9.3-stable-acceptance.md).
 
@@ -55,39 +102,20 @@ The Router does not switch the user's Lead model. It decides whether to delegate
 
 ## Quick start
 
-### 1. Recommended: let Codex / an Agent perform the install / upgrade
-
-You can paste this into Codex:
+### Stable installation prompt
 
 ```text
-Install or upgrade Agent Router (Skill ID: `$codex-luna-subagent-router`) to stable v2.9.3:
+Install or upgrade Agent Router ($codex-luna-subagent-router) to stable v2.9.3.
 https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3
 
-Detect the operating system and CPU architecture first, then download the matching
-router-2.9.3-<platform> complete package and checksum files.
-Do not substitute GitHub's automatic Source code.zip/.tar.gz archive.
-
-Verify SHA256, run the bundled doctor --verify, then check whether Agent Router is
-already installed at the target:
-- If not installed, continue as a fresh install.
-- If installed, ask me to choose upgrade or fresh before replacing anything; do not choose for me.
-  - Upgrade preserves/migrates explicit configuration and historical ledgers, asking only for missing/stale choices.
-  - Fresh re-runs the complete seven-choice guide but does not silently delete historical ledgers, backups, or unrelated user files.
-
-Ask the seven core choices in this order and explain what each controls before asking:
-1. Standing automatic-delegation authorization
-2. Automatic routing mode
-3. Maximum concurrent SubAgents
-4. Verified Outcome Calibration
-5. Token accounting and completion summaries
-6. Default-mode structured questions
-7. Optional decision model: enable/disable, provider selection and secure API key setup (Shadow only, disabled by default)
-
-If hooks must be installed or migrated, ask normally and use the client's trust review;
-do not grant trust automatically.
+Identify the OS, native CPU and scope. Download the matching router-2.9.3-<platform> complete package and its .sha256. Verify the digest and extract separately. Avoid source archives and do not replace an active plugin.
+Use the new bin/router (bin\router.cmd on Windows) to run doctor --verify and inspect_guided_install --json before writing anything. Add --project-root <path> for project inventory.
+Use fresh for a new installation. For an existing installation ask me to choose upgrade or fresh unless already specified. Use install --global or install --project <path> with the selected --install-mode.
+Upgrades preserve explicit settings, disabled options, historical ledgers and custom profiles. Ask only about pending choices. For fresh setup follow references/codex-guided-install.md and explain and confirm delegation permission, routing mode, concurrency, outcome calibration, token accounting and summaries, Default structured questions and the optional decision provider in order. Preserve historical data. Do not grant trust, request secrets or make paid calls.
+Verify the installed version, doctor --verify and inspect_guided_install --install-mode upgrade --json from the installed path. Report the path and outstanding items.
 ```
 
-### 2. Manual installation
+### 2. Stable manual installation
 
 #### 2.1 Download the correct platform package
 

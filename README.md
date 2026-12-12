@@ -2,11 +2,58 @@
 
 **简体中文** | [English](README.en.md)
 
-**保持主 Agent 不变，把适合的子任务交给成本更低、但足够完成任务的 Worker。**
+Agent Router 为 Codex 选择能完成子任务的低成本 Worker。主 Agent 保留决策和验收权，独立任务可以并行处理。
 
-**Agent Router** 是一个面向 Codex 的成本优先 SubAgent 路由 Skill。它可以按任务复杂度在 **Luna / Sol / Astra + reasoning effort** 之间选择 Worker，支持整组任务规划、并发执行、验证结果校准，以及可选的主／子 Agent token 统计。
+| 选择版本 | 适用场景 | 安装入口 |
+|---|---|---|
+| **[v2.9.5-rc.4 预发行版](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4)** | 需要 GPT-6.3 Astra、按模型控制上下文预算或精简分派统计 | [复制安装提示词](#安装提示词) · [手动安装](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/README.md#手动安装) |
+| **[v2.9.3 稳定版](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3)** | 使用 `main` 分支对应的稳定版 | [稳定版安装提示词](#快速开始) · [更新记录](CHANGELOG.md) |
 
-当前稳定版：[**v2.9.3**](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3) · [更新记录](CHANGELOG.md) · [MIT License](LICENSE)
+## GPT-6.3 Astra 预发行版
+
+RC.4 将 `astra_high`、`astra_xhigh`、`astra_max` 更新为 `gpt-6.3-astra`。仍有 13 个托管角色，保留主模型、路由模式、并发上限和统计偏好。自适应路由继续使用 Luna、Sol 和 Astra，符合条件的任务也可选 Terra max。通过 ChatGPT 登录 Codex CLI 使用 Astra 6.3 需要 CLI 0.177.1 或更高版本。实际可用档位取决于账号和客户端。
+
+### 安装提示词
+
+将下方整段复制给本地 Codex。已安装旧版本时也用这段提示词。
+
+```text
+请为本机安装或升级 Agent Router（$codex-luna-subagent-router）到指定预发行版 v2.9.5-rc.4。
+https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4
+
+1. 确认系统、原生 CPU 架构和目标范围。下载匹配的 router-2.9.5-rc.4-<平台> 完整包及同名 .sha256，核对文件名和 SHA-256 后解压到独立目录。不要用 latest、Source code 或插件包替代。若当前由插件接管，按本版插件迁移指南处理，避免重复安装。
+2. 用新包的 bin/router（Windows 用 bin\router.cmd）先运行 doctor --verify 和 inspect_guided_install --json。项目安装加 --project-root <项目路径> 盘点。校验失败或配置损坏时停止写入并说明原因。
+3. 未安装时用 fresh。检测到旧版时，先让我选择 upgrade 或 fresh，已指定则沿用。按范围运行 install --global 或 install --project <项目路径>，显式传 --install-mode 和所选模式。
+4. 按包内 references/codex-guided-install.md 完成引导。升级保留已有配置、明确关闭项、自定义角色、hooks 和历史账本，只补问待处理项。全新安装逐项解释并确认委派授权、路由模式、并发上限、验证结果校准、Token 统计与摘要、Default 结构化提问、可选决策服务。保留历史数据。不要自动授信、索取密钥或发起付费请求。
+5. 从实际安装路径复查 VERSION、doctor --verify、inspect_guided_install --install-mode upgrade --json 和 route_advisor context。核对 13 个托管角色，确认 astra_high、astra_xhigh、astra_max 均为 gpt-6.3-astra。按已确认的计费方式检查预算，未知用 --billing auto。不要更改主模型或全局上下文窗口。
+6. 报告版本、路径、保留的设置、各模型输入预算和未完成项。区分本地配置验证与账号实际可用性，无法确认时明确标注。
+```
+
+### RC.4 下载与预算
+
+| 系统 | CPU | 完整包 | 校验文件 |
+|---|---|---|---|
+| macOS | Apple Silicon | [router-2.9.5-rc.4-macos-arm64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz.sha256) |
+| macOS | Intel | [router-2.9.5-rc.4-macos-x64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz.sha256) |
+| Windows | x64 | [router-2.9.5-rc.4-windows-x64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip.sha256) |
+| Windows | ARM64 | [router-2.9.5-rc.4-windows-arm64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip.sha256) |
+
+[校验清单](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/SHA256SUMS) · [插件安装与迁移](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/skills/codex-luna-subagent-router/references/plugin-install.md) · [本版完整 README](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/README.md) · [发布说明与预算示例](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.5-rc.4/docs/v2.9.5-rc.4-release-notes.md)
+
+以下单位均为 token。默认情况下，Router 用模型默认窗口的 90% 规划。API 标准计价按单次输入判断，超过 272,000 时整次请求进入长上下文计价。API Key 或未知模式额外留出 16,000 的余量，预算上限为 256,000。
+
+| Worker 模型 | Codex 默认窗口 | Codex 最大窗口 | ChatGPT 登录预算 | API Key 或未知预算 |
+|---|---:|---:|---:|---:|
+| `gpt-6-luna` | 272,000 | 872,000 | 244,800 | 244,800 |
+| `gpt-6.1-terra` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.2-sol` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.3-astra` | 272,000 | 872,000 | 244,800 | 244,800 |
+
+用 `bin/router route_advisor context` 查看本机预算。确认计费方式后可加 `--billing chatgpt` 或 `--billing api_key`，未知时用 `--billing auto`。规划器先检查单次输入估算，超出预算时拆分批次或列出需缩小范围的任务。预算不改变全局窗口，也无法保证实际账单。ChatGPT 登录的用量仍按套餐和积分规则计算。
+
+## 稳定版 v2.9.3
+
+以下功能、命令和安装步骤适用于稳定版。需要 Astra 6.3 时，请使用上方的 [RC.4 安装提示词](#安装提示词)。
 
 **v2.9.3 Stable 热修复**：修复 macOS Keychain 已有凭据读取及覆盖写入时错误释放指针导致的 SIGSEGV。延续 v2.9.2 的 Decisions API Shadow、第七项安全配置引导和 2.9.1 可靠性修复，不更改实际 Worker 路由。见 [热修复说明](docs/v2.9.3-release-notes.md) 与 [验收边界](docs/v2.9.3-stable-acceptance.md)。
 
@@ -14,7 +61,7 @@
 >
 > v2.9.3 的 Host capability、structured events、PTC 与 benchmark 层保持证据优先：没有当前 Host/version 的真实证据时能力仍为 `unknown`，PTC 回退 native/direct tools；本版不宣称相对 Host default 的质量、Token、延迟或成本优势。
 
-[主要能力](#主要能力) · [快速开始](#快速开始) · [在-codex-中使用](#在-codex-中使用) · [数据简报](#数据简报) · [配置](#配置) · [常用命令](#常用命令) · [与-visualize-配合](#与-visualize-配合) · [安全与隐私](#安全与隐私) · [文档](#文档)
+[主要能力](#主要能力) · [快速开始](#快速开始) · [在 Codex 中使用](#在-codex-中使用) · [数据简报](#数据简报) · [配置](#配置) · [常用命令](#常用命令) · [与 @Visualize 配合](#与-visualize-配合) · [安全与隐私](#安全与隐私) · [文档](#文档)
 
 ## 原生插件分发（2.9.0）
 
@@ -60,37 +107,20 @@ Router 不会替用户切换主 Agent；它只决定是否委派以及 Worker �
 
 ## 快速开始
 
-### 1. 推荐：让 Codex / Agent 执行安装 / 升级
-
-可以把下面这段直接发送给 Codex：
+### 稳定版安装提示词
 
 ```text
-请安装或升级 Agent Router（Skill ID：`$codex-luna-subagent-router`）到当前稳定版 v2.9.3：
+请安装或升级 Agent Router（$codex-luna-subagent-router）到稳定版 v2.9.3。
 https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3
 
-先识别本机操作系统与 CPU 架构，下载匹配的 router-2.9.3-<platform> 完整包和校验文件。
-不要使用 GitHub 自动生成的 Source code.zip/.tar.gz 代替完整包。
-
-校验 SHA256 后，先运行包内 doctor --verify，再执行完整安装/升级。
-然后先检查目标位置是否已经安装 Agent Router：
-- 未安装：按全新安装继续。
-- 已安装：先问我是“升级安装”还是“全新安装”，不要替我默认选择。
-  - 升级安装保留并迁移已有明确配置和历史账本，只补问缺失/过期项。
-  - 全新安装重新走完整 7 项引导，但不要自动删除历史账本、备份或其它用户文件。
-
-核心 7 项按以下顺序询问，并在每一步先说明作用：
-1. 长期自动委派授权
-2. 自动路由模式
-3. 最大并发 SubAgent
-4. Verified Outcome Calibration
-5. Token 统计与完成摘要
-6. Default 模式结构化提问
-7. 决策模型：是否启用、供应商（OpenAI Decisions / TypeSafe / 本地 JEV / 兼容 HTTP）和安全 API Key 配置（默认关闭，Shadow 只观察）
-
-如需安装或迁移 hooks，请正常询问并经过客户端信任审查；不要自行授信。
+识别系统、原生 CPU 架构和目标范围，下载匹配的 router-2.9.3-<平台> 完整包和同名 .sha256。核对 SHA-256，解压到独立目录。不要使用源码包或覆盖现有插件。
+先用新包 bin/router（Windows 用 bin\router.cmd）运行 doctor --verify 和 inspect_guided_install --json。项目级盘点加 --project-root <项目路径>。校验通过、盘点完成后再写入。
+未安装时用 fresh。已安装时先让我选择 upgrade 或 fresh，已指定则沿用。使用 install --global 或 install --project <项目路径> 并显式传入 --install-mode。
+升级保留已有设置、明确关闭项、历史账本和自定义角色，只补问待处理项。全新安装按包内 references/codex-guided-install.md 依次说明并确认委派授权、路由模式、并发上限、验证结果校准、Token 统计与摘要、Default 结构化提问和可选决策服务。保留历史数据，不自动授信，不索取密钥或发起付费请求。
+从实际安装路径核对版本、doctor --verify 和 inspect_guided_install --install-mode upgrade --json，报告路径和未完成项。
 ```
 
-### 2. 手动安装
+### 2. 稳定版手动安装
 
 #### 2.1 下载正确的平台包
 
