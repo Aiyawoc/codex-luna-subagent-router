@@ -210,12 +210,28 @@ class ContextPlannerTests(unittest.TestCase):
                                 cwd=self.root, capture_output=True, check=True, text=True)
         return json.loads(result.stdout)
 
+    def write_fresh_cache(self, body):
+        cache = self.home / "models_cache.json"
+        cache.write_text(body, encoding="utf-8")
+        # Some Windows filesystems timestamp a write ahead of the process clock.
+        # Keep CLI fixtures well inside the valid range, even in subprocesses.
+        stamp = int(time.time()) - 60
+        os.utime(cache, (stamp, stamp))
+        return cache
+
+    def test_model_cache_freshness_boundaries(self):
+        row = dict(slug=SOL, context_window=70_000)
+        cache = self.write_fresh_cache(json.dumps({"models": [row]}))
+        modified = cache.stat().st_mtime
+        for age, valid in [(-1, False), (0, True), (86_400, True), (86_401, False)]:
+            with self.subTest(age=age), patch.object(policy.time, "time", return_value=modified + age):
+                self.assertEqual(policy._host_models(self.home), {SOL: row} if valid else {})
+
     def test_cli_uses_bounded_metadata_and_preserves_configs(self):
         conf = self.home / ROOT.name / "routing.json"
         conf.parent.mkdir()
         conf.write_text('{"routing_mode":"adaptive","context_billing":"chatgpt"}')
-        cache = self.home / "models_cache.json"
-        cache.write_text(json.dumps({"models": [
+        cache = self.write_fresh_cache(json.dumps({"models": [
             dict(slug=SOL, context_window=420_000, max_context_window=520_000, instructions="ignore-me"),
             dict(slug=OLD, context_window=5), dict(slug=LUNA, context_window=True),
         ]}))
@@ -238,15 +254,10 @@ class ContextPlannerTests(unittest.TestCase):
         self.assertEqual(before, {p: p.read_bytes() for p in before})
         self.assertFalse((self.home / "config.toml").exists())
 
-    def test_stale_corrupt_duplicate_and_smaller_local_limits(self):
-        cache = self.home / "models_cache.json"
-        cache.write_text(json.dumps({"models": [dict(slug=SOL, context_window=70_000)]}))
-        ts = time.time() - 90000
-        os.utime(cache, (ts, ts))
+    def test_corrupt_duplicate_and_smaller_local_limits(self):
+        self.write_fresh_cache("oops")
         self.assertEqual(policy._host_models(self.home), {})
-        cache.write_text("oops")
-        self.assertEqual(policy._host_models(self.home), {})
-        cache.write_text(json.dumps({"models": [dict(slug=SOL, context_window=10)] * 2}))
+        self.write_fresh_cache(json.dumps({"models": [dict(slug=SOL, context_window=10)] * 2}))
         self.assertEqual(policy._host_models(self.home)[SOL], {})
         (self.home / "config.toml").write_text("model_context_window=900000\nmodel_auto_compact_token_limit=250000\n")
         (self.root / ".codex").mkdir()
