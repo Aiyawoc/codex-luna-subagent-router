@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import delegation_policy
+
 import argparse
 import json
 import re
@@ -15,12 +17,15 @@ SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import sol_policy
+import model_catalog
+import context_policy
+import terra_policy
 import outcome_store
 
 SUPPORTED_SCHEMA_VERSIONS = ("2.0", "2.1")
-ALLOWED_ROUTING_MODES = ("luna_only", "adaptive")
+ALLOWED_ROUTING_MODES = delegation_policy.MODES
 ALLOWED_LEVELS = ("low", "medium", "high", "xhigh", "max")
-ALLOWED_LEAD_LEVELS = ("none",) + ALLOWED_LEVELS
+ALLOWED_LEAD_LEVELS = ("none",) + ALLOWED_LEVELS + ("ultra", "persistent")
 ALLOWED_SURFACES = ("native_subagent", "app_thread")
 ALLOWED_USER_INPUT_STATES = ("not_needed", "resolved")
 ALLOWED_ROUTE_BINDINGS = ("installed_profile", "live_spawn")
@@ -41,20 +46,17 @@ CAPABILITY_RANK = {name: index for index, name in enumerate(CAPABILITY_LEVELS)}
 # Use the same current candidate set as the planner; historical models stay separate.
 ADAPTIVE_MODELS = tuple(dict.fromkeys(model for model, _ in outcome_store.PAIRS))
 MODEL_CAPABILITY = {
-    "gpt-6-luna": "luna",
+    **{m: spec.tier for m, spec in model_catalog.MODELS.items()},
     "gpt-5.6-terra": "terra",
     "gpt-6.1-sol": "sol",
     "gpt-6-sol": "sol",  # Historical v2.7 Lead identity only.
     "gpt-5.6": "sol",  # Lead/API alias only; not an automatic Worker route.
+    "gpt-6.2-astra": "astra",
     "gpt-6-astra": "astra",
 }
 PROFILE_BY_ROUTE = {
     (model, effort): MODEL_CAPABILITY[model] + "_" + effort
     for model, effort in outcome_store.PAIRS
-}
-LEGACY_PROFILE_BY_ROUTE = {
-    ("gpt-6-sol", "high"): "sol_high",
-    ("gpt-6-sol", "xhigh"): "sol_xhigh",
 }
 CN_LEVEL = {
     "none": "无",
@@ -77,11 +79,15 @@ DIRECTION_LABEL = {
 }
 MODEL_LABEL = {
     "gpt-6-luna": "gpt-6-luna",
+    "gpt-6.1-terra": "gpt-6.1-terra (Terra)",
     "gpt-5.6-terra": "gpt-5.6-terra",
-    "gpt-6.1-sol": "gpt-6.1-sol (Sol)",
+    "gpt-6.2-sol": "gpt-6.2-sol (Sol)",
+    "gpt-6.1-sol": "gpt-6.1-sol (legacy Sol)",
     "gpt-6-sol": "gpt-6-sol (legacy Sol)",
     "gpt-5.6": "gpt-5.6 (Sol alias)",
-    "gpt-6-astra": "gpt-6-astra",
+    model_catalog.ASTRA: model_catalog.ASTRA,
+    "gpt-6.2-astra": "gpt-6.2-astra (legacy Astra)",
+    "gpt-6-astra": "gpt-6-astra (legacy Astra)",
 }
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$")
 
@@ -197,11 +203,12 @@ def _validate_dependencies(workers: list[dict[str, Any]], errors: list[str]) -> 
         visit(node, [])
 
 
-def validate_plan(data: Any) -> list[str]:
+def validate_plan(data: Any, *, budgets=None) -> list[str]:
     errors: list[str] = []
     if not isinstance(data, dict):
         return ["root: plan must be a JSON object"]
 
+    budgets = budgets or context_policy.limits()
     schema_version = data.get("schema_version")
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         errors.append(f"schema_version: must be one of {', '.join(SUPPORTED_SCHEMA_VERSIONS)}")
@@ -219,6 +226,8 @@ def validate_plan(data: Any) -> list[str]:
     if is_v21:
         lead_model = _require_string(data, "lead_model", "root", errors)
         lead_effort = data.get("lead_reasoning_effort")
+        if lead_effort in ("ultra", "persistent") and lead_model != model_catalog.ASTRA:
+            errors.append("root.lead_reasoning_effort: unsupported extended Lead mode for this model")
         if lead_effort not in ALLOWED_LEAD_LEVELS:
             errors.append(f"root.lead_reasoning_effort: must be one of {', '.join(ALLOWED_LEAD_LEVELS)}")
     elif _is_nonempty_string(data.get("lead_model")):
@@ -313,6 +322,15 @@ def validate_plan(data: Any) -> list[str]:
             errors.append(f"{path}.failure_cost: must be one of {', '.join(ALLOWED_FAILURE_COSTS)}")
 
         model = worker.get("model")
+        if "estimated_input_tokens" in worker:
+            try:
+                estimate = context_policy.estimate(worker)
+                if not isinstance(model, str) or model not in budgets:
+                    errors.append(f"{path}.model: no known input budget for this model")
+                elif estimate > budgets[model]["input_budget"]:
+                    errors.append(f"{path}.estimated_input_tokens: exceeds input budget, narrow or split before dispatch")
+            except outcome_store.StoreError as exc:
+                errors.append(f"{path}.{exc}")
         override = worker.get("user_model_override", False)
         if not isinstance(override, bool):
             errors.append(f"{path}.user_model_override: must be boolean")
@@ -327,8 +345,7 @@ def validate_plan(data: Any) -> list[str]:
                 errors.append(f"{path}.override_source: must be null without an override")
             if routing_mode == "luna_only" and model != "gpt-6-luna":
                 errors.append(f'{path}.model: luna_only mode requires "gpt-6-luna" unless user explicitly overrides')
-            legacy_v20_model = schema_version == "2.0" and model in {m for m, _ in LEGACY_PROFILE_BY_ROUTE}
-            if routing_mode == "adaptive" and model not in ADAPTIVE_MODELS and not legacy_v20_model:
+            if routing_mode in delegation_policy.ADAPTIVE_MODES and model not in ADAPTIVE_MODELS:
                 errors.append(f"{path}.model: adaptive mode must use an approved built-in model")
 
         if not _is_nonempty_string(model):
@@ -360,6 +377,18 @@ def validate_plan(data: Any) -> list[str]:
                             f"{path}.capability_gap_reason: required when minimum_capability exceeds Lead capability"
                         )
 
+        if model == terra_policy.TERRA_MODEL:
+            if effort != "max":
+                errors.append(f"{path}.reasoning_effort: the Terra economic option supports max only")
+            if not override and not terra_policy.eligible(worker.get("axes")):
+                errors.append(f"{path}.axes: automatic Terra max requires bounded verifiable evidence work")
+            axes = worker.get("axes")
+            if not override and isinstance(axes, dict) and (
+                    axes.get("task_kind") != task_kind or axes.get("failure_cost") != failure_cost):
+                errors.append(f"{path}.axes: Terra classification must agree with task_kind and failure_cost")
+            if minimum_capability in ("sol", "astra"):
+                errors.append(f"{path}.model: Terra max cannot replace a Sol/Astra capability floor")
+
         if isinstance(model, str) and isinstance(effort, str) and (model, effort) in sol_policy.NEW_PAIRS:
             if worker.get("host_effort_verified") is not True or not _is_nonempty_string(worker.get("host_effort_evidence")):
                 errors.append(f"{path}.host_effort_verified: new Sol efforts need current Host model/effort evidence; no silent fallback")
@@ -380,8 +409,6 @@ def validate_plan(data: Any) -> list[str]:
         profile = worker.get("agent_profile")
         if binding == "installed_profile":
             expected = PROFILE_BY_ROUTE.get((model, effort))
-            if expected is None and schema_version == "2.0":
-                expected = LEGACY_PROFILE_BY_ROUTE.get((model, effort))
             if expected is None:
                 errors.append(
                     f"{path}.agent_profile: no installed cost-aware profile exists for model={model} effort={effort}; "
@@ -549,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", help="RoutePlan JSON path, or - for stdin")
     parser.add_argument("--notice", action="store_true", help="Print the exact pre-dispatch user notice")
+    context_policy.add_arguments(parser)
+    parser.add_argument("--project-root", type=Path, help="Project used for Codex and Router context settings")
     args = parser.parse_args(argv)
 
     try:
@@ -557,7 +586,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: unable to read plan: {exc}", file=sys.stderr)
         return 2
 
-    errors = validate_plan(data)
+    budgets = None
+    if (isinstance(data, dict) and isinstance(data.get("workers"), list)
+            and any(isinstance(w, dict) and "estimated_input_tokens" in w for w in data["workers"])):
+        try:
+            root = args.project_root or Path.cwd()
+            budgets = context_policy.resolve(args, outcome_store.effective_config(root), root)
+        except (ValueError, OSError) as exc:
+            print(f"ERROR: invalid context settings: {exc}", file=sys.stderr)
+            return 2
+    errors = validate_plan(data, budgets=budgets)
     if errors:
         print(f"INVALID: {len(errors)} error(s)", file=sys.stderr)
         for error in errors:

@@ -1,5 +1,76 @@
 # Changelog
 
+## 2.9.5 · Stable (2026-12-12)
+
+- 正式发布 GPT-6.3 Astra、GPT-6.2 Sol、Terra max 经济备选与 Luna 的 13 个托管角色。保留旧 Lead、历史回执、用户设置及自定义角色。与 RC.4 的路由实现和绑定一致。
+- `route_advisor context` 分列 Codex 窗口和计费保护。合批、依赖和派遣预检使用各模型的预计输入预算，保留全局窗口设置。
+- 增强 `adaptive` 的完整工作包分派，增加可选的 `adaptive_aggressive` 和 `delegation_stats`。新装默认关闭完整 Token 统计，升级保留原选择和账本。可选网页评分与 Decision Shadow 默认关闭。
+- [发布说明](docs/v2.9.5-release-notes.md) · [升级与验收](docs/v2.9.5-stable-acceptance.md) · [安装提示词](README.md#安装提示词)
+
+## 2.9.5-rc.4 · GPT-6.3 Astra and context budgets (2026-12-12)
+
+- Astra 自动档位迁移到 `gpt-6.3-astra`。继续识别旧 Lead、回执、历史规划和费用，旧样本不会用于新一代校准。
+- 分开记录 Codex 默认窗口、最大窗口、API 总窗口和标准输入计费上限。新增 `route_advisor context`。计费来源未知时按 API 保守规划。
+- 按任务估算控制合批、依赖放行、雷达选型与派遣前复核。保留用户全局配置和原有路由策略。详见[升级说明](docs/v2.9.5-rc.4-release-notes.md)。
+
+## 2.9.5-rc.3 · Lean Delegation candidate (2026-11-18)
+
+- 新安装默认关闭 Router Token Accounting，交给Codex原生用量视图；升级保留用户已有on/off、hooks和历史Token账本。完整Token读取、导出与手动统计均保留为明确启用的兼容功能，不自动删除数据或信任。
+- 新增不访问Token账本/转录的 `bin/router delegation_stats --json`：按规划识别可移交工作包和ready Worker；通过Materialized后执行的带 `--plan-id` / `--worker-id` 的Outcome begin建立脱敏关联；区分计划、报告的实际创建、完成、可信验收，不根据规划伪造spawn。
+- `adaptive`支持显式 `handoff_ready=true` 且声明implement/test/repair闭环的低风险、可验证有界交付，即使纯推理强度为shallow；机械查询、micro、高风险仅按原能力和收益规则，不为比例达标强制创建Worker。`adaptive_aggressive`保持更积极工作包移交。
+- 新规划日志仅增加哈希Worker键、脱敏model/effort与候选计数；新增独立`delegation-links.jsonl`，不修改旧outcomes/receipts格式。未知模型身份不能变成verified pass。保留原3 Worker单波、权限、依赖冲突、Materialization Gate、Decision Shadow和Radar边界。
+- 本候选需要独立CI、发行包和真实Desktop安装/派遣验收；离线测试不证明Host真实选型或成本节省。详细操作见 `docs/v2.9.5-rc.3-lean-delegation.md`。
+
+## 2.9.5-rc.2: GPT-6.2 models and Terra max economy option (2026-11-18)
+
+- 新自动Sol/Astra Worker更新为`gpt-6.2-sol` / `gpt-6.2-astra`，保留同名托管profile与既有effort边界；原`routing.json`、Decision Shadow和用户选择保持有效。
+- 旧Sol/Astra退出新自动候选，保留旧Lead、请求/观察身份、历史outcome/usage与价格；不把旧模型样本改名为新模型证据。用户明确override继续受原Host与权限边界约束。
+- 新增`gpt-6.1-terra/max`受限经济备选，仅用于有界、可验证、低/中失败代价的浅/中等只读/复核类任务。静态基准不变；conservative下有本地失败证据的有界升级可选Terra，雷达select另受Host证据及用户tier/effort/成本上限约束，均不能降低Sol/Astra最低能力。
+- 继续沿用可选CodexRadar固定总分抓取、observe/select及失败回退；本轮真实网页读取和协议解析通过，不代表生产已启用或模型质量/节约收益验证。
+- 补充GPT-6.2前缀与fresh retry规则，不新增Responses会话管理，不改变每任务最多2次attempt、Luna-only或并发隔离。详细迁移、来源与验收边界见`docs/v2.9.5-rc.2-release-notes.md`。
+
+## 2.9.5-rc.1: Ownership-aware Adaptive + Radar candidate (2026-11-03)
+
+- 晋升本机开发提交 `ddad15a`：已有 `adaptive` 增强完整工作包委派，观察目标约30%；新增 `adaptive_aggressive` 进一步委派浅层但可完整交付的工作包，观察目标约50%。百分比不进入生产配额控制，也不代表实测达标。
+- 保留 `luna_only`，且两种 adaptive 均支持原本的最低能力、Host精确身份、并发与读写隔离、Conservative校准和Outcome回执。机械查询、micro与显式Lead保留职责不为提高份额而委派。
+- 在已确定 `ready_worker_ids` 后加入可选的 IQ 批次读取/择模；默认关闭，必须取得站方相应集成许可后才能启用，`observe`与`select`均有严格能力、档位、成本和历史失败边界，失败回退原计划。
+- 当前RC不替换用户主Agent、不自动重录Keychain、不开启新的付费 API、也不改变 Decision Shadow 执行权限；完整行为和回退见 `docs/v2.9.5-rc.1-test-guide.md`。
+- 开发阶段通过866项源码测试与macOS ARM64完整包冒烟；四平台RC发行包必须在精确Tag上重新通过发布门禁。自然工作流的30%/50%净用量与质量收益需另外实测。
+
+## 2.9.5-dev.2: Adaptive ownership goals（2026-11-02）
+
+- 主动移交独立分析/实现直接进入adaptive；新增adaptive_aggressive，进一步移交简单但完整的工作包。30%/50%为观察目标，不是用量达标声明或运行时配额。
+- 只读工作区分机械工具与独立分析；同层同档不再单独否决bounded推理所有权。retain、micro、Host、权限、冲突、并发、模型与成本边界不放宽。
+- 配置及所有读取/验证路径共同支持三种模式；切换不重录Key、不动Decision/Radar授权。规划记录策略版本/所有权转换数，不伪造实际用量占比。
+- 继承dev.1雷达代码；本机源码候选，不覆盖生产RC.2或自动开启激进档。
+
+## 2.9.5-dev.1: Delegation-time IQ comparison (unreleased)
+
+- Add optional CodexRadar total-score comparison only after the existing planner confirms ready SubAgents. A ready wave shares one bounded public snapshot; no local-only or already-running task triggers retrieval.
+- Preserve explicit model/effort and capability boundaries, Luna-only, Host checks and verified local failure evidence. Composite score/estimated cost/time can rank authorized candidates; lower effort requires distinct verified local evidence. `observe` preserves routes; `select` changes only authorized route fields.
+- Explicit data-use attestation/configuration, fixed endpoint and schema, no secrets or task data uploaded, bounded cache/refresh and fail-closed deterministic fallback. Separate plan-correlated receipts and read-only report counters.
+- Development candidate only: no production install/config changes, paid API requests, new Worker families, or Stable/Release promotion.
+
+## 2.9.4-rc.2: 分阶段诊断、离线预检与30秒上限（2026-11-02）
+
+- 新增 `decision_check [request.json]`：不调用 API、不写账本，独立核对生效配置和上下文字段，明确报告 `state.task_scope` 层级错误和六轴枚举错误。配置有效不等于凭据可用；显式 `--check-credential` 才在受控子进程中读取当前凭据，不发送 HTTP 请求。
+- Provider 子进程增加白名单阶段和耗时，父进程在超时/崩溃后保留最后阶段；仅保存阶段枚举、时长和 HTTP 状态码，不保留 stderr 原文、密钥或请求正文。
+- 分开 `timeout_ms`（传输）、`credential_timeout_ms`（凭据）和 `total_timeout_ms`（整体等待）；支持显式设置30,000ms。30秒整体上限不再自动变成31秒；旧配置不自动提高等待/消费上限。启动、轮询和清理仍可能产生少量观测耗时偏差。
+- 自动调用及凭据检查禁用子进程内的 macOS Keychain 交互，需授权时明确返回 `credential_interaction_required`，不等待隐藏提示，不修改 ACL；凭据读取另有有界时限。
+- 向导可保留已有同供应商凭据；新增 `--open-terminal` 打开可见 macOS Terminal 并返回待操作回执。保存配置/密钥不冒充 API 验证成功；禁止 getpass 回退为明文输入。
+- DNS、TLS、传输超时、HTTP拒绝、响应无效与本地整体截止分别报告。无重试、预算/去重、Shadow无执行权限和原规划隔离保持不变。见 `docs/v2.9.4-rc.2-diagnostics.md`。
+
+## 2.9.4-rc.1: Planner-integrated Decision Shadow（2026-11-02）
+
+- 在正常 `route_advisor plan` CLI 入口自动衔接可选 Shadow checkpoint，不再要求 Lead 另执行 `decision_shadow`。确定性计划先完成，观察结果不参与实际模型、权限、Worker 数或执行形状选择；纯 `plan_work()` 仍无网络。
+- 每份计划输出与 `planning.jsonl` 使用同一 `plan_id`；新 `decision-events.jsonl` 记录 considered / skipped / attempted / available / unavailable，结果账本通过 plan_id、checkpoint_id 和任务 hash 精确关联，保留基线六轴用于只读差异分析。
+- 新增明确的 `automatic_checkpoints` 选择，旧 `enabled=true` 不会静默启用额外自动 API 调用。引导第七项补问该选择；单独开启时保留现有供应商的 Keychain/env 来源与超时，不重新读取或保存密钥。
+- 正常计划可附 `decision_context`（一个活动 task_id 对应的 state 和可选 checkpoint）；无事实、微任务、已完成工作、不必要 checkpoint 或旧调用缺少 context 均记录跳过原因，不凭已有分类伪造证据。
+- 默认跨同一 CODEX_HOME 的自动调度尝试预算为每24小时20次、冷却30秒、同任务同证据10分钟去重、请求体16KiB。原子预留在网络前完成；网络期间不持账本锁，不自动重试，失败仍占用尝试次数。预算是请求次数/体积约束，不是美元计费硬上限。
+- 自动 Provider 在有总时限的本地 OS 子进程运行（非 Codex SubAgent）；Keychain 原生崩溃或阻塞不会使原规划进程退出，超时终止也不自动重试。仅传递白名单配置，密钥不进入参数或 IPC。
+- `report` 增加调用来源、触发/跳过原因、无终态尝试、精确关联结果与六轴差异；保留旧账本为 legacy_unknown。Planner 关联不冒充 Desktop 自然触发证据，差异率不冒充准确率。
+- 增加纯离线与本地 loopback CLI 集成测试；不访问用户 Keychain、OpenAI API 或生产账本。真实 Host 接入仍须安装候选、明确开启并加载新 Skill 后验收。详见 `docs/v2.9.4-shadow-checkpoints.md`。
+
 ## 2.9.3: macOS Keychain cleanup hotfix（2026-10-29）
 
 - 修复 v2.9.2 首次真实 Decisions Shadow CLI 验收发现的 macOS Keychain `SIGSEGV`：`SecKeychainItemFreeContent` 的 C 参数应为 `(attrList, data)`，旧版错误地传入 `(data, NULL)`，在成功取回条目后的释放路径发生原生崩溃。

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -70,8 +71,20 @@ def main():
         rpath.write_text(json.dumps({'schema_version':'2.0','routing_mode':'adaptive','token_accounting':'off'}))
         (home/'config.toml').write_text('[agents]\nmax_concurrent_threads_per_session = 2\n')
         plan=json.loads(execute([*launcher(root),'route_advisor','--project-root',str(project),'plan',str(root/'examples/work-plan.json'),
-                                '--lead-model','gpt-6-astra','--lead-effort','high','--open-workers','0'],project,env))
+                                '--lead-model','gpt-6.3-astra','--lead-effort','high','--open-workers','0'],project,env))
         assert plan['effective_wave_limit']==2
+        assert plan['lead_input_budget']==244800
+        assert plan['model_input_budgets']['gpt-6.2-sol']==256000
+        for billing, expected in [('chatgpt',450000),('api_key',256000)]:
+            budgets=json.loads(execute([*launcher(root),'route_advisor','context','--billing',billing],project,env))
+            assert not budgets['applied_to_host']
+            assert budgets['models']['gpt-6.1-terra']['input_budget']==expected
+            assert budgets['models']['gpt-6.3-astra']['api_standard_input']==272000
+        # New lightweight metrics never infer actual Worker creation from a
+        # ready planner response, and work even with Token accounting off.
+        delegation=json.loads(execute([*launcher(root),'delegation_stats','--all-scopes','--json'],project,env))
+        assert delegation['planning_observations'] >= 1
+        assert delegation['linked_materialized_worker_attempts'] == 0
         # No shell Python/Bash on PATH; native entry performs initial install and upgrade.
         saved=rpath.read_bytes()
         (home/'hooks.json').write_text('{"hooks":{}}')
@@ -80,6 +93,13 @@ def main():
         execute([*launcher(root),'install','--global','--install-mode','fresh'],project,env)
         execute([*launcher(root),'install','--global','--install-mode','upgrade'],project,env)
         installed=base/'installed skills/codex-luna-subagent-router'
+        profiles={p.name:tomllib.loads(p.read_text(encoding='utf-8')) for p in (home/'agents').glob('*.toml')}
+        assert len(profiles)==13
+        for family,model in [('sol','gpt-6.2-sol'),('astra','gpt-6.3-astra')]:
+            assert all(value['model']==model for name,value in profiles.items() if name.startswith(family+'-'))
+        assert profiles['terra-max.toml']['model']=='gpt-6.1-terra'
+        assert profiles['terra-max.toml']['model_reasoning_effort']=='max'
+        assert not any(name in profiles for name in ('terra-medium.toml','terra-high.toml'))
         assert rpath.read_bytes()==saved and ledger.read_text()=='historical-data-must-not-change\n'
         assert (home/'hooks.json').read_text()=='{"hooks":{}}'
         execute([*launcher(installed),'doctor','--verify'],project,env)
@@ -111,6 +131,36 @@ def main():
         shadow_rows=(home/'state/codex-luna-subagent-router/decisions.jsonl').read_text()
         assert '"missing_credential"' in shadow_rows
         assert 'sk-proj-' not in shadow_rows
+        # v2.9.4: exercise the actual installed planner -> isolated provider ->
+        # correlated journals path with no key, hence no external API request.
+        execute([*launcher(installed),'configure_decision_engine','--scope','user',
+                 '--provider','openai_decisions','--automatic-checkpoints','on','--timeout-ms','30000',
+                 '--total-timeout-ms','30000','--credential-timeout-ms','5000','--json'],project,env)
+        preflight=json.loads(execute([*launcher(installed),'decision_check',
+                        str(installed/'examples/work-plan-shadow.json'),'--global-scope'],project,env))
+        assert preflight['status']=='valid' and preflight['context_status']=='valid'
+        assert preflight['credential_status']=='not_checked' and preflight['api_called'] is False
+        assert preflight['timeout_budgets']['total_timeout_ms']==30000
+        automatic=json.loads(execute([
+            *launcher(installed),'route_advisor','--global-scope','plan',
+            str(installed/'examples/work-plan-shadow.json'),
+            '--lead-model','gpt-6.3-astra','--lead-effort','high',
+            '--open-workers','0','--runtime-health','healthy',
+        ],project,env))
+        observation=automatic['decision_observation']
+        assert observation['status']=='unavailable' and observation['reason']=='missing_credential'
+        assert observation['production_effect']=='none' and 'answers' not in observation
+        assert observation['diagnostics']['last_phase']=='credential_lookup_started'
+        assert 'transport_started' not in observation['diagnostics']['phase_elapsed_ms']
+        journal=home/'state/codex-luna-subagent-router'
+        plans=[json.loads(line) for line in (journal/'planning.jsonl').read_text().splitlines()]
+        events=[json.loads(line) for line in (journal/'decision-events.jsonl').read_text().splitlines()]
+        results=[json.loads(line) for line in (journal/'decisions.jsonl').read_text().splitlines()]
+        assert any(row['plan_id']==automatic['plan_id'] for row in plans)
+        assert [row['state'] for row in events if row['plan_id']==automatic['plan_id']]==['considered','attempted','unavailable']
+        linked=[row for row in results if row.get('plan_id')==automatic['plan_id']]
+        assert len(linked)==1 and linked[0]['checkpoint_id']==observation['checkpoint_id']
+        assert linked[0]['origin']=='planner' and linked[0]['reason']=='missing_credential'
         diagnostics=json.loads(execute([*launcher(installed),'diagnostics','--project-root',str(project),'--json'],project,env))
         assert diagnostics['read_only'] is True and diagnostics['refresh_performed'] is False
         assert diagnostics['trust_changed'] is False and diagnostics['runtime']['status']=='ok'

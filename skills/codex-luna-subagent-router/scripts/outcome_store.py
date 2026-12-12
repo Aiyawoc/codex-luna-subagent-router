@@ -1,6 +1,9 @@
 """Local receipts and JSONL outcomes. No engine hooks or model/network calls."""
 from __future__ import annotations
 
+import delegation_policy
+import model_catalog
+
 import hashlib
 import json
 import os
@@ -24,12 +27,11 @@ AXES = {
     "failure_cost": ("low", "medium", "high"),
     "context_volume": ("low", "medium", "high"),
 }
-PAIRS = tuple((model, effort) for model, efforts in (
-    ("gpt-6-luna", ("low", "medium", "high", "xhigh", "max")),
+PAIRS = model_catalog.PAIRS
+LEGACY_PAIRS = tuple((model, effort) for model, efforts in (
+    ("gpt-6.2-astra", ("high", "xhigh", "max")),
     ("gpt-6.1-sol", ("medium", "high", "xhigh", "max")),
     ("gpt-6-astra", ("high", "xhigh", "max")),
-) for effort in efforts)
-LEGACY_PAIRS = tuple((model, effort) for model, efforts in (
     ("gpt-6-sol", ("high", "xhigh")),
     ("gpt-5.6-luna", ("low", "medium", "high", "xhigh", "max")),
     ("gpt-5.6-sol", ("high", "xhigh")),
@@ -105,7 +107,7 @@ def effective_config(root=None):
     for path in paths:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or data.get("routing_mode") not in ("adaptive", "luna_only"):
+            if not isinstance(data, dict) or data.get("routing_mode") not in delegation_policy.MODES:
                 raise StoreError("invalid routing config")
             if data.get("evidence_calibration", "off") not in ("off", "conservative"):
                 raise StoreError("invalid evidence calibration")

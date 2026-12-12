@@ -2,6 +2,8 @@
 """Read-only install preflight and seven-question setup inventory."""
 from __future__ import annotations
 
+import delegation_policy
+
 import argparse
 import json
 import os
@@ -144,8 +146,9 @@ def inspect(codex_home, project_root=None, install_mode=None, skills_dir=None):
     add(1, "delegation", current_delegation, fresh or bool(stale_scopes) or not scopes,
         delegation_question)
     mode = routing.get("routing_mode")
-    add(2, "routing_mode", mode, fresh or mode not in ("adaptive", "luna_only"),
-        "自动 Worker 可以使用哪些模型层级？adaptive 按需在 Luna / Sol / Astra 间升降级；luna_only 把自动 Worker 限制在 Luna。")
+    add(2, "routing_mode", mode, fresh or mode not in delegation_policy.MODES,
+        "选择委派策略：luna_only 保持 Luna 限制；adaptive 更早移交独立工作包，观察目标约30%；"
+        "adaptive_aggressive 更积极移交完整实施与验证，观察目标约50%。两档 adaptive 使用同一模型白名单和并发上限；比例不是强制配额，也不保证节省。")
     cap_layers = []
     for layer_name, layer in (("user", config), ("project", local)):
         info = concurrency.analyze_config(layer)
@@ -169,7 +172,7 @@ def inspect(codex_home, project_root=None, install_mode=None, skills_dir=None):
     calibration = routing.get("evidence_calibration")
     calibration_applicable = mode != "luna_only" or fresh
     add(4, "evidence_calibration", calibration, fresh or calibration not in ("off", "conservative"),
-        "如果路由模式为 adaptive，是否允许 Router 根据已验证历史结果保守优化未来类似任务的路由？选择 conservative（推荐）或 off；luna_only 不适用。",
+        "如果路由模式为 adaptive 或 adaptive_aggressive，是否允许 Router 根据已验证历史结果保守优化未来类似任务的路由？选择 conservative（推荐）或 off；luna_only 不适用。",
         applicable=calibration_applicable)
     token_mode = routing.get("token_accounting")
     accounting_scope = routing.get("token_accounting_scope")
@@ -195,7 +198,7 @@ def inspect(codex_home, project_root=None, install_mode=None, skills_dir=None):
         "summary": tokens.hook_state.summary_mode(routing), "required_hook_events": list(required_events),
         "lifecycle_hooks": "on" if tokens.hook_state.lifecycle_enabled(routing) else "off",
         "current_hook_events": hook_events}, fresh or needs,
-        "是否统计主 Agent / SubAgent 的实际 Token 用量和完成状态？可选择自动 hooks、手动采集或关闭；统计不改变路由结果。")
+        "是否统计主 Agent / SubAgent 的Token？推荐关闭并使用Codex原生用量视图；旧Router统计可选择自动hooks或手动。升级保留已有选择与历史，不删除数据。")
     feature = config.get("features", {}).get("default_mode_request_user_input")
     add(6, "default_mode_request_user_input", feature, fresh or feature is None,
         "是否允许 Agent 在确实需要你选择配置或范围时使用结构化交互界面提问？可开启、关闭或保持现状；这只影响交互体验，不改变路由、模型或并发。")
@@ -208,6 +211,8 @@ def inspect(codex_home, project_root=None, install_mode=None, skills_dir=None):
                   (activated and known and provider in ("jev", "jev_ask", "http")))
     requires_decision_question = fresh or not recognized or not known or (
         activated and provider == "off"
+    ) or (
+        activated and type(decision.get("automatic_checkpoints")) is not bool
     )
     add(7, "decision_model", {
         "enabled": activated,
@@ -216,13 +221,17 @@ def inspect(codex_home, project_root=None, install_mode=None, skills_dir=None):
         "credential_source": decision.get("credential_source", "env" if activated else None),
         "api_key_env": decision.get("api_key_env"),
         "setup_completed": decision.get("setup_completed") is True,
+        "automatic_checkpoints": decision.get("automatic_checkpoints"),
+        "automatic_choice_required": activated and type(decision.get("automatic_checkpoints")) is not bool,
+        "checkpoint_limits": decision.get("checkpoint_limits"),
         "onboarding_command": "bin/router configure_decision_engine --scope user --guided"
                                if not root else
                                "bin/router configure_decision_engine --scope project --project-root <repo> --guided",
     }, requires_decision_question,
         "是否开启可选的 API 决策模型？默认关闭。若开启，请选择 OpenAI Decisions、TypeSafe System One、"
         "本地 JEV /ask 或自定义兼容服务，并选择系统凭据库或环境变量提供 API Key。"
-        "只在 Shadow 模式观察，不改变实际 Worker 路由；以后也可单独运行配置向导。")
+        "只在 Shadow 模式观察，不改变实际 Worker 路由。新版还需明确是否允许有预算和去重的规划自动checkpoint；"
+        "旧配置不静默开始自动调用，已有供应商、凭据和超时可保留。")
     execution = routing.get("execution_policy")
     if not isinstance(execution, dict):
         execution = {"prefer_local_parallel_tools": True, "materialization_gate": True, "runtime_health_lease": True, "source": "v2.7_runtime_defaults"}

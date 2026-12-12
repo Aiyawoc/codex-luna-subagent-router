@@ -1,59 +1,64 @@
 ---
 name: codex-luna-subagent-router
-description: 成本优先的 Codex SubAgent 路由。在委派有净收益、存在能力差距或需要独立复核时使用；支持 luna_only/adaptive、整组任务规划，以及本 Skill 安装、升级和配置。
+description: 成本优先的 Codex SubAgent 路由。支持 luna_only/adaptive/adaptive_aggressive、独立工作包委派、整组规划与安装配置。
 ---
 
 # Agent Router
 
-可靠完成、降低成本；主 Agent 保留用户选择的模型/effort，遵守权限与精确绑定。
+成本优先；主Agent模型/effort不变，遵守权限及精确绑定。
 
 ## 入口
 
-辅助脚本用 `bin/router <脚本名>`（Windows `bin/router.cmd`），不用系统 Python。
+命令用 `bin/router <子命令>`（Windows `bin/router.cmd`），不用系统Python。
 
-安装／升级按 `references/codex-guided-install.md` 先盘点并逐项询问；第七项明确选择决策供应商及安全密钥，默认关闭。已安装者可随时运行 `bin/router configure_decision_engine --scope user --guided`；密钥只在本机交互终端输入，不进聊天／配置。普通任务按项目优先的 `routing.json`，缺失按 `luna_only`；校准缺失或 `off` 不读历史。
+安装按 `references/codex-guided-install.md`；第七项Decision默认关闭，密钥不进入聊天或配置。项目`routing.json`优先，缺失按`luna_only`；校准缺失或 `off` 不读历史。
 
 - `luna_only`：只用 `gpt-6-luna`；能力不足由 Lead 接管。
-- `adaptive`：`gpt-6-luna` → `gpt-6.1-sol` → `gpt-6-astra`；Terra 不参与新自动路由，`gpt-6-sol` 仅历史兼容。
-- Sol 不得用旧 `gpt-5.6` alias 做自动 spawn；精确绑定不可证明时 `lead_only`，不静默替换。
+- `adaptive`：尽早移交，观察目标约30%；`adaptive_aggressive`：更积极移交闭环，目标约50%。不按比例强制spawn；见`references/adaptive-ownership.md`。
+- 基准 `gpt-6-luna` → `gpt-6.2-sol` → `gpt-6.3-astra`；`gpt-6.1-terra/max`受限经济备选见 `references/routing-policy.md`。
+- 旧Sol/Astra退出自动候选，历史身份保留；精确绑定不可证明时 `lead_only`，不静默替换。
 
-仅显式启用 `mode=shadow` 且证据、checkpoint 必要时调用 `decision_shadow`，详见 `references/decision-layer.md`；失败继续确定性 Advisor，不改变路由、权限或并发，不每轮调用。
+自动 Shadow 须开启；请求带真实 `decision_context`，先 `decision_check request.json` 离线预检，再 `route_advisor plan`，不另调API。详见 `references/decision-layer.md`；缺证据跳过，观察不改权限或路由。
 
 ## Adaptive Capability Gap Gate + Advisor
 
-在 `lead_only` 前检查能力差距。Lead 分类子目标，使用本地 `scripts/route_advisor.py`：零模型调用、零网络调用。
+用`scripts/route_advisor.py`离线分类：零模型调用、零网络调用；可选Decision/Radar单独授权。
 
 分类轴：`task_kind / task_scope / reasoning_depth / verifiability / failure_cost / context_volume`。task family 是可复用的非敏感类别。
 
-清晰局部实现、机械检查、普通 scan/read-heavy 用 Luna；高歧义多步 debug、跨模块因果、race / concurrency / lifecycle / ordering、困难 invariant 用 Sol；架构级高歧义与高失败代价再评估 Astra。复杂因果任务不得伪标为廉价 leaf/scan。
+清晰局部实现与机械检查用Luna；跨模块因果、race/concurrency/lifecycle/ordering用Sol；高风险架构评估Astra。复杂因果不得伪标廉价leaf/scan。
 
 文件数不代表能力差距。`Luna max` 仍是 Luna；当前层 max 向上时目标 effort 至少 medium。明显 gap 不先浪费一次低阶 attempt。Advisor 输入失效先修正；工具不可用则读 `references/routing-policy.md` 静态回退，不因脚本故障购买更贵模型。
 
 ## 整组任务规划
 
-非 micro 在 `lead_only` 前先读 `work-planning.md` 做 Delegation Opportunity Scan；发现可独立拥有且边际净收益为正的工作就列为候选，“Lead 自己能做”不是理由。
+非micro在 `lead_only` 前且完成最小证据收集后，就扫描`work-planning.md`委派机会；Lead不要提前做完Worker调查。可验证、低风险、有write_paths的浅层闭环可以显式声明handoff_ready和implement/test/repair，详见`references/lean-delegation.md`。
 
-多候选用 `route_advisor.py plan` 生成 RoutePlan 2.1；共享上下文可合并，独立任务同波再 wait。复杂任务 0 Worker 须有 `lead_only_reason`；不设总配额。
+用`route_advisor plan`规划多候选。大任务提供`estimated_input_tokens`，超预算先拆分。独立任务同波创建再wait。复杂任务0 Worker需`lead_only_reason`。
 
-Astra/Sol Lead 不重复廉价 Worker 的工作；关键路径、权限及不可交接上下文留 Lead。已派目标不重复实现，规划不等于 spawn。
+仅ready Worker可读雷达选型，见 `references/radar-selection.md`；仍须核验Host身份。
+
+Lead保留决策与验收，不重复调查。遵守retain边界，规划不等于spawn。
 
 ## 采集闭环
 
-仅 `adaptive + evidence_calibration=conservative` 使用。Worker Materialized 后 `begin` 固化 scope、六轴、请求路由与 task ID 的哈希回执；未创建成功的 spawn 不留 pending receipt。
+两档adaptive仅在`evidence_calibration=conservative`时使用历史；Worker Materialized后`begin`，失败spawn不建回执。
 
 验收后、close 前 `finalize`。身份未知、阻塞、取消、early stop 或 Lead 返工只能 `partial`；精确 model+effort 可验证且验收通过才 `verified_pass`，明确失败且身份已知才 `verified_fail`。profile 名称不等于身份，禁止伪造证据。
 
-finalize 幂等，冲突报错；retry 用新 task ID/回执。记录失败须披露，不阻塞 stop/close。结束用 `stats` 检查 pending，不猜测补写；跳过 begin 不产生质量回执。
+轻量闭环：plan返回plan_id/ready worker_id；Host确认Materialized后begin附`--plan-id`/`--worker-id`，结束finalize；`bin/router delegation_stats --json`不读Token。ready不等于spawn，见`references/lean-delegation.md`。
 
-只存受控 metadata；不得记录 prompt、正文、源码、完整日志、账号/密钥。summary 也需去敏。详见 `references/outcome-collection.md`。
+finalize幂等，retry用新task ID/回执。记录失败披露但不阻塞stop/close；结束用`stats`查pending，不猜测补写；跳过begin不产生回执。
 
-## Token 统计
+只存脱敏metadata；不得记录 prompt、源码、正文、完整日志或账号密钥。见 `references/outcome-collection.md`。
 
-`token_accounting` 缺失按 off；开启后读 `references/token-accounting.md`。只用观察线程数据、缓存输入子项，不让 Worker 自报；UserPromptSubmit/Stop 记录主轮次，Started/Interacted 绑定子线程，父子 turn_id 不能假定相同。
+## Token 统计（旧版可选兼容，非默认主流程）
+
+新安装Token统计off；升级保留已有on/off、Hooks和账本。旧采集须显式启用，详见`references/token-accounting.md`。旧版Started/Interacted绑定规则保留。
 
 `main_and_subagents` 回复前用 `turn_usage.py preview --respect-summary`；silent 不展示、不读日志；否则成功时附“截至最终回复前”简报，失败省略。Stop 保存后续快照；不为统计续跑模型。
 
-用户要求汇总时运行 `bin/router report`：只读 stats、不 refresh；正文展示固定面板，并保留 JSON/CSV。
+分派统计用`bin/router delegation_stats --json`；旧Token审计才用`bin/router report`，均不自动refresh。
 
 ## 执行与边界
 
@@ -65,4 +70,4 @@ finalize 幂等，冲突报错；retry 用新 task ID/回执。记录失败须�
 
 每子任务最多 2 attempt；capability-gap 默认 1 个窄而高价值高级 Worker。每波最多 `min(3, Codex显式上限)`，扣除当前 PendingInit/Running，不扣历史 Completed；同波禁止重叠写入/未解决依赖。
 
-当前 Lead 是 GPT-6 Astra，或准备创建 Astra Worker 时才额外加载 `references/astra-guidance.md`；其他模型不要加载。微任务不预读全部文档或形式化创建 Worker。
+Astra Lead（含旧型号）或将创建 Astra Worker 时读 `references/astra-guidance.md`，其他模型不要加载。微任务不预读全部文档或形式化创建 Worker。

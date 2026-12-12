@@ -12,11 +12,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import cost_estimator
+import model_catalog
 import outcome_store as store
+import terra_policy
 import token_usage
 
 
-CURRENT_MODELS = ("gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra")
+CURRENT_MODELS = tuple(model_catalog.MODELS)
 MODEL_RANK = {model: index for index, model in enumerate(CURRENT_MODELS)}
 EFFORT_RANK = {name: index for index, name in enumerate(("low", "medium", "high", "xhigh", "max"))}
 SAFE_TASK_KINDS = frozenset(("leaf", "scan", "implementation", "verification"))
@@ -133,6 +135,9 @@ def collect(registry=None, usage_path=None, *, scope=None, min_candidate_passes=
         for candidate_route, candidate_values, candidate_avg in route_items:
             if candidate_avg is None:
                 continue
+            if candidate_route[0] == terra_policy.TERRA_MODEL and (
+                    candidate_route != terra_policy.TERRA_PAIR or not terra_policy.eligible(axes)):
+                continue
             if candidate_values["outcomes"].get("verified_fail", 0) or candidate_values["outcomes"].get("partial", 0):
                 continue
             if len(candidate_values["estimated_pass_costs"]) < min_candidate_passes:
@@ -180,7 +185,7 @@ def collect(registry=None, usage_path=None, *, scope=None, min_candidate_passes=
         },
         "registry_diagnostics": diagnostics,
         "limitation": (
-            "Observed same-family/axes receipt-bound economics only. A review candidate is not causal evidence, "
+            "API Standard equivalents for same-family/axes receipts only. Codex plan usage and credits are separate. A review candidate is not causal evidence, "
             "not a savings claim, and never changes production routing automatically. Receipt intervals whose cumulative "
             "input exceeds the long-context threshold are excluded until request-level pricing boundaries are available."
         ),

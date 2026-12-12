@@ -1,6 +1,13 @@
 # 整组任务规划与一致委派
 
+## v2.9.5 所有权策略
+
+`adaptive`本身面向约30%的委派用量观察目标；新增`adaptive_aggressive`面向约50%。两者不是配额，不改变模型/权限/并发上限。按`adaptive-ownership.md`在最小调查后移交完整bounded包；同层同档不自动否决所有权收益。机械只读任务可留工具并行，需要分析的任务不因只读收回Lead。已有retain_reason仍是显式保留；优先级本身用依赖表达。
+
+
 目标是减少昂贵 Lead 的总工作量，不是凑 Worker 数。Astra high 主要派 Luna 本身不是错误；当实际子目标需要复杂因果推理时，必须按能力选 Sol，不能仅凭实现/扫描标签降档。
+
+v2.9.5要求将分派机会扫描前置：先取得最小真实项目证据（范围、关键依赖和安全边界），**在Lead展开深入排查或改写文件前**形成初始工作包清单。遇到不明确的所有权，只补齐缺少的handoff边界，不让Lead代替Worker完成整个调查。明确闭环的浅层有界交付可使用 `work_package: {"kind":"delivery","handoff_ready":true,"stages":["implement","test","repair"]}`；须真实存在write_paths且任务可验证/非高风险。
 
 ## Delegation Opportunity Scan
 
@@ -21,7 +28,7 @@
 v2.7 起，“可并行”不再自动等于“应该创建 SubAgent”。planner 对每个候选先区分：
 
 - `local_serial`：micro、关键路径、共享状态或转交成本高于收益，由 Lead 串行完成。
-- `local_parallel_tools`：至少两个彼此独立、只读、可验证、非 high failure cost、非 deep/high-context 的 scan / verification / leaf 任务。由 Lead 在同一推理上下文中使用原生并行工具调用，不创建新模型上下文。
+- `local_parallel_tools`：至少两个彼此独立、只读、可验证的机械 scan / verification / leaf 任务；在两档adaptive中需要 shallow + low context，不能包含独立分析。由 Lead 在同一推理上下文中使用原生并行工具调用，不创建新模型上下文。
 - `subagent`：需要独立 reasoning ownership、capability gap、context isolation、independent review 或真正独立实现的工作。
 
 `local_parallel_tools` 只优化工具级并行，不把深度分析、独立复核或高上下文扫描偷回 Lead。单个只读 scan 仍可因廉价 Worker 路由收益而委派；只有形成至少两个合格的本地并行候选时才启用该形态。
@@ -32,7 +39,7 @@ plan 输出新增 `execution_shape` / `execution_reason`，并列出 `local_para
 
 ## 可选 Grounded Decision Shadow
 
-如果有效 `routing.json` 明确启用 `decision_engine.enabled=true` 且 `mode=shadow`，在 Minimum Evidence Pass 后按 `references/decision-layer.md` 运行 bounded checkpoint/decision。Shadow 结果只做观测证据，**不得覆盖本文件的 Execution Shape、route_advisor 或 plan_work 生产结果**；provider 不可用时直接继续 Core Planner。
+如果有效 `routing.json` 已明确开启 `decision_engine.automatic_checkpoints=true`（且 enabled/setup_completed 为 true、mode=shadow），在 Minimum Evidence Pass 后按 `references/decision-layer.md` 将一个活动子任务的真实 bounded state 放入规划请求的 `decision_context`。正常 `route_advisor plan` 自动完成触发检查，无需另执行 `decision_shadow`。没有事实应保留 missing_context/missing_grounded_evidence 跳过，不制造样本。Shadow 结果只做观测证据，**不得覆盖 Execution Shape、route_advisor 或 plan_work 生产结果**；provider、预算或日志不可用时继续 Core Planner。未经过 planner 的会话仍不在自动接线覆盖范围内。
 
 ## 一次覆盖全部候选
 
@@ -40,12 +47,24 @@ plan 输出新增 `execution_shape` / `execution_reason`，并列出 `local_para
 
 ```bash
 /path/to/skill/bin/router route_advisor plan /path/to/work-plan.json \
-  --lead-model gpt-6-astra --lead-effort high --open-workers ACTUAL_ACTIVE_COUNT
+  --lead-model gpt-6.3-astra --lead-effort high --open-workers ACTUAL_ACTIVE_COUNT
 ```
 
 在项目工作目录运行，配置自动读取。`--project-root /repo` 是全局参数，置于 `plan` 之前。输入模板 `examples/work-plan.json` 不含任务正文，真正的目标和验收稍后放进 Worker packet。路径只用于当前规划，不写进 outcome。
 
+规划结果额外显示 `handoff_candidates`、`delegated_work_packages` 与各decision的 `handoff_candidate`。这是决策候选，不代表已spawn；`ready_worker_ids`仍只代表允许尝试Materialization的工作包。新闭环见`lean-delegation.md`。
+
 每个任务有 task_id、task_family、六轴，可选 depends_on、read_paths、write_paths、batch_key、retain_reason、independent_review。相似任务按同一标准分类，不能为了让 Lead 有活干，把一个写成 bounded、另一个任意写成 micro。
+
+## 按模型控制输入
+
+在同一作用域执行 `bin/router route_advisor context`、`recommend` 和 `plan`。已确认 Codex 通过 ChatGPT 登录时传 `--billing chatgpt`，自带 API Key 时传 `--billing api_key`。可将 `context_billing` 写入有效的 routing.json，单次参数优先。身份未知用默认 `auto`，保留 API 余量。切换账号、计费或项目后重新核实。Router 不读取凭据。
+
+- 任务可提供正整数 `estimated_input_tokens`，按单次请求的预计峰值填写。计入指令、历史、工具定义、工具返回、图片和其他输入，缓存部分只算一次。不要使用会话累计用量、输出或剩余额度代替。
+- 合批按安全上界累加。总量超过目标模型 `input_budget` 时分组。已估算任务不和未知量合并，高上下文未知量单独规划。没有可靠估算时不填数，按文件范围和工具输出分段。
+- `context_blocked_task_ids` 需要先减量再规划。按依赖和写入范围拆分，保留授权与验收边界。只执行已放行的工作，不能将超限包原样移给 Lead，不能为增加容量擅自升级模型。更换模型后采用新预算。
+- `validate_route_plan` 用同一计费参数和项目根复核 Worker 的估算。只有用户明确接受潜在长输入费用且当前 Host 确认可容纳时才加 `--allow-long-context`，不放宽 Host 窗口。保留历史时重新估算完整前缀。
+- Router 采用 Codex 可用窗口的 90% 作为规划起点，服从更低的 Host 限制。API 标准输入线为 272,000，另留 16,000 余量。该余量用于意外工具输出和估算偏差，无法保证实际账单。自定义角色文件只绑定模型和档位，窗口由会话控制。
 
 ## Batch / Parallel / Lead
 

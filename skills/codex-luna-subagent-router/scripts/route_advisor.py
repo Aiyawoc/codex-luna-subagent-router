@@ -2,10 +2,13 @@
 """Three-tier advice, receipt-based outcome collection and read-only statistics."""
 from __future__ import annotations
 
+import delegation_policy
+
 import argparse
 import errno
 import json
 import sys
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +20,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import outcome_store as store
 import sol_policy
+import model_catalog
+import context_policy
 
 POLICY_VERSION = store.POLICY_VERSION
 ROUTER_VERSION = store.ROUTER_VERSION
@@ -31,14 +36,15 @@ CONTEXT_VOLUMES = store.AXES["context_volume"]
 CALIBRATION_MODES = ("off", "conservative")
 OUTCOMES = ("verified_pass", "verified_fail", "partial")
 ROUTE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-LEAD_EFFORTS = ("none",) + ROUTE_EFFORTS
+LEAD_EFFORTS = ("none",) + ROUTE_EFFORTS + ("ultra", "persistent")
 EFFORT_RANK = {e: i for i, e in enumerate(ROUTE_EFFORTS)}
 TIER_BY_MODEL = {
-    "gpt-6-luna": "luna", "gpt-6.1-sol": "sol", "gpt-6-astra": "astra",
+    **{m: spec.tier for m, spec in model_catalog.MODELS.items()},
     # Legacy Lead identities remain understandable during migration, but are never automatic Worker routes.
+    "gpt-6.1-sol": "sol", "gpt-6-astra": "astra", "gpt-6.2-astra": "astra",
     "gpt-6-sol": "sol", "gpt-5.6-luna": "luna", "gpt-5.6-sol": "sol", "gpt-5.6": "sol",
 }
-TIER_RANK = {"luna": 0, "sol": 1, "astra": 2}
+TIER_RANK = {"luna": 0, "terra": 1, "sol": 2, "astra": 3}
 ROUTES = tuple((m, e, TIER_BY_MODEL[m] + "_" + e, TIER_BY_MODEL[m]) for m, e in store.PAIRS)
 ROUTE_INDEX = {(m, e): i for i, (m, e, _, _) in enumerate(ROUTES)}
 PROFILE_BY_ROUTE = {(m, e): p for m, e, p, _ in ROUTES}
@@ -111,7 +117,7 @@ def classify_static(axes):
     """Preserve v2.5.0 static policy; workload planning does not force upgrades."""
     kind, scope, depth, verifiable, failcost, volume = (axes[k] for k in ("task_kind", "task_scope", "reasoning_depth", "verifiability", "failure_cost", "context_volume"))
     def pick(tier, effort, rule):
-        model = {"luna": "gpt-6-luna", "sol": "gpt-6.1-sol", "astra": "gpt-6-astra"}[tier]
+        model = model_catalog.BY_TIER[tier]
         return _route(model, effort), rule
     if scope == "micro":
         return pick("luna", "low", "micro-task")
@@ -252,6 +258,8 @@ def recommend(*, task_family, axes, lead_model, lead_effort, calibration, regist
     _validate_axes(axes)
     if calibration not in CALIBRATION_MODES or lead_effort not in LEAD_EFFORTS:
         raise AdvisorError("invalid calibration or lead effort")
+    if lead_effort in ("ultra", "persistent") and lead_model != model_catalog.ASTRA:
+        raise AdvisorError("unsupported extended Lead mode for this model")
     base, rule = classify_static(axes)
     if sol_medium_supported is True and sol_policy.medium_eligible(axes) and (base["model"], base["effort"]) == (sol_policy.SOL_MODEL, "high"):
         base, rule = _route(sol_policy.SOL_MODEL, "medium"), "verified-host-bounded-sol-medium"
@@ -335,11 +343,13 @@ def _parser():
     g.add_argument("--project-root")
     g.add_argument("--global-scope", action="store_true")
     commands = p.add_subparsers(dest="command", required=True)
+    context_policy.add_arguments(commands.add_parser("context", help="Show per-model budgets and Codex settings without writing them."))
     for name in ("recommend", "record", "query", "begin"):
         sub = commands.add_parser(name)
         sub.add_argument("--task-family", required=True)
         _add_axes(sub)
         if name == "recommend":
+            context_policy.add_arguments(sub)
             sub.add_argument("--lead-model", required=True)
             sub.add_argument("--lead-effort", choices=LEAD_EFFORTS, required=True)
             sub.add_argument("--calibration", choices=CALIBRATION_MODES)
@@ -350,6 +360,8 @@ def _parser():
             sub.add_argument("--route-binding", choices=("installed_profile", "live_spawn"), required=True)
         if name == "begin":
             sub.add_argument("--task-id", required=True)
+            sub.add_argument("--plan-id", help="Exact persisted planner observation; optional legacy begin remains supported.")
+            sub.add_argument("--worker-id", help="Exact ready worker_id in that plan, not a runtime Agent ID.")
         if name == "record":
             sub.add_argument("--outcome", choices=OUTCOMES, required=True)
             sub.add_argument("--verification-summary", required=True)
@@ -359,7 +371,7 @@ def _parser():
     sub.add_argument("--outcome", choices=OUTCOMES, required=True)
     sub.add_argument("--verification-summary", required=True)
     sub.add_argument("--observed-model")
-    sub.add_argument("--observed-effort", choices=LEAD_EFFORTS)
+    sub.add_argument("--observed-effort", choices=("none",) + ROUTE_EFFORTS)
     sub.add_argument("--identity-source", choices=("unknown", "runtime_metadata", "spawn_response"), default="unknown")
     sub.add_argument("--completion-reason", choices=store.REASONS, default="accepted")
     sub.add_argument("--usage-agent-id")
@@ -369,6 +381,7 @@ def _parser():
     sub.add_argument("--current-scope", action="store_true")
     sub.add_argument("--json", action="store_true")
     sub = commands.add_parser("plan")
+    context_policy.add_arguments(sub)
     sub.add_argument("request", type=Path)
     sub.add_argument("--lead-model", required=True)
     sub.add_argument("--lead-effort", choices=LEAD_EFFORTS, required=True)
@@ -378,6 +391,10 @@ def _parser():
     sub.add_argument("--open-workers", type=int, required=True, help="Current materialized PendingInit/Running Worker count only; spawn acknowledgements and completed historical agents do not count.")
     sub.add_argument("--runtime-health", choices=("unknown", "healthy", "degraded"), default="unknown",
                      help="unknown probes one real Worker first; healthy releases the ready wave; degraded holds new spawns.")
+    sub.add_argument("--no-decision-api", action="store_true",
+                     help="Skip optional Decision API for this plan without changing saved settings.")
+    sub.add_argument("--no-radar", action="store_true",
+                     help="Skip optional public IQ fetch/selection without changing saved settings.")
     return p
 
 
@@ -400,51 +417,117 @@ def main(argv=None):
             scope, root = None, None  # Receipt fixes the original scope; never use cwd.
         else:
             scope, root = store.resolve_scope(args.project_root, args.global_scope)
-        config = store.effective_config(root) if args.command in ("begin", "record", "recommend", "plan") else {}
+        config = store.effective_config(root) if args.command in ("begin", "record", "recommend", "plan", "context") else {}
         calibration = getattr(args, "calibration", None) or config.get("evidence_calibration", "off")
-        if args.command in ("begin", "record") and (config.get("routing_mode") != "adaptive" or calibration != "conservative"):
+        if args.command in ("begin", "record") and (config.get("routing_mode") not in delegation_policy.ADAPTIVE_MODES or calibration != "conservative"):
             raise AdvisorError("collection is off; explicitly enable adaptive + conservative in effective routing.json")
-        if args.command == "recommend":
-            if config.get("routing_mode") != "adaptive":
+        if args.command in ("context", "recommend", "plan"):
+            budgets = context_policy.resolve(args, config, root)
+        if args.command == "context":
+            output = context_policy.describe(budgets)
+        elif args.command == "recommend":
+            if config.get("routing_mode") not in delegation_policy.ADAPTIVE_MODES:
                 raise AdvisorError("effective routing mode is not adaptive; use the Luna-only policy")
             output = recommend(task_family=args.task_family, axes=_axes_from_args(args), lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, sol_medium_supported=args.sol_medium_supported)
+            output["worker_context"] = budgets[output["model"]]
+            output["lead_context"] = budgets.get(args.lead_model)
         elif args.command in ("begin", "record"):
             data = dict(scope_id=scope, task_family=args.task_family, axes=_axes_from_args(args), model=args.model, effort=args.effort, route_binding=args.route_binding)
             if args.command == "begin":
+                if bool(args.plan_id) != bool(args.worker_id):
+                    raise AdvisorError("--plan-id and --worker-id must be supplied together")
+                key = None
+                if args.plan_id:
+                    import planning_store
+                    if args.task_id != args.worker_id:
+                        raise AdvisorError("linked begin must use the planned worker group id as task-id")
+                    key = planning_store.worker_key(scope, args.worker_id)
+                    rows, invalid = planning_store.read(planning_store.default_path(path))
+                    if root is not None:
+                        local, bad = planning_store.read(planning_store.project_path(root))
+                        rows += local
+                        invalid += bad
+                    if invalid:
+                        raise AdvisorError("planning ledger has invalid rows; inspect before linking")
+                    matching = [r for r in rows if r["plan_id"] == args.plan_id and r["scope_id"] == scope]
+                    if len(matching) != 1:
+                        raise AdvisorError("plan id missing or ambiguous in current scope")
+                    selected = [r for r in matching[0].get("planned_worker_routes", ())
+                                if r["worker_key"] == key and r["ready"] is True]
+                    if len(selected) != 1 or (selected[0]["model"], selected[0]["effort"]) != (args.model, args.effort):
+                        raise AdvisorError("worker is not ready in plan or model/effort do not match")
                 output = store.begin(path, data, args.task_id)
+                if key is not None:
+                    try:
+                        import delegation_links
+                        delegation_links.append(path, plan_id=args.plan_id, worker_key=key,
+                                                receipt_id=output["receipt_id"], scope_id=scope)
+                        output["delegation_linkage"] = "recorded"
+                    except (ValueError, OSError, TypeError, KeyError):
+                        output["delegation_linkage"] = "unavailable"
+                        output["delegation_linkage_error"] = "linkage unavailable; receipt remains valid; do not retry Worker"
             else:
                 data.update(outcome=args.outcome, verification_summary=args.verification_summary, identity_verified=args.identity_verified)
                 output = append_record(path, data)
         elif args.command == "finalize":
             output = store.finalize(path, args.receipt_id, args.outcome, args.verification_summary, observed_model=args.observed_model, observed_effort=args.observed_effort, identity_source=args.identity_source, completion_reason=args.completion_reason)
-            # Usage is orthogonal to quality: a failed/partial outcome still costs tokens.
-            # Its failure cannot undo a successful outcome settlement or keep a Worker alive.
+            # Lean installations do not scan or even read the optional legacy
+            # Token ledger on ordinary finalize. Existing explicit accounting
+            # opt-ins and explicit usage args preserve the legacy behavior.
             try:
-                import token_usage as usage
-                upath = usage.default_usage_path(path)
-                if args.usage_agent_id or args.usage_parent_id:
-                    if not (args.usage_agent_id and args.usage_parent_id):
-                        raise AdvisorError("both usage identities are required")
-                    usage.attach(upath, path, args.usage_agent_id, args.usage_parent_id, args.receipt_id)
-                linked = usage.for_receipt(upath, args.receipt_id)
-                if linked:
-                    usage_scope, usage_root = store.resolve_scope(args.project_root, args.global_scope)
-                    if usage.enabled(usage_root) and usage_scope == linked["scope_id"]:
-                        usage.collect(upath, linked["agent_id"], linked["parent_id"], linked["scope_id"],
-                                      transcript=args.usage_transcript, root=usage_root)
-                        # collect() refreshes the Worker lifetime row. Finalize must
-                        # continue returning the receipt's frozen per-attempt interval.
-                        linked = usage.for_receipt(upath, args.receipt_id) or linked
-                    output["token_usage"] = linked["snapshot"]
-                    output["token_usage_summary"] = usage.summary(linked["snapshot"])
+                usage_scope, usage_root = store.resolve_scope(args.project_root, args.global_scope)
+                explicit_usage = bool(args.usage_agent_id or args.usage_parent_id or args.usage_transcript)
+                if explicit_usage or store.effective_config(usage_root).get("token_accounting") == "on":
+                    import token_usage as usage
+                    upath = usage.default_usage_path(path)
+                    if args.usage_agent_id or args.usage_parent_id:
+                        if not (args.usage_agent_id and args.usage_parent_id):
+                            raise AdvisorError("both usage identities are required")
+                        usage.attach(upath, path, args.usage_agent_id, args.usage_parent_id, args.receipt_id)
+                    linked = usage.for_receipt(upath, args.receipt_id)
+                    if linked:
+                        if usage.enabled(usage_root) and usage_scope == linked["scope_id"]:
+                            usage.collect(upath, linked["agent_id"], linked["parent_id"], linked["scope_id"],
+                                          transcript=args.usage_transcript, root=usage_root)
+                            # Keep the receipt-bound interval, not lifetime totals.
+                            linked = usage.for_receipt(upath, args.receipt_id) or linked
+                        output["token_usage"] = linked["snapshot"]
+                        output["token_usage_summary"] = usage.summary(linked["snapshot"])
             except (ValueError, OSError, TypeError, KeyError):
                 output["token_usage_error"] = "usage unavailable; outcome remains finalized"
         elif args.command == "query":
             output = query_records(path, scope=scope, task_family=args.task_family, axes=_axes_from_args(args))
         elif args.command == "plan":
             from plan_work import plan_work
-            output = plan_work(json.loads(args.request.read_text(encoding="utf-8")), lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, routing_mode=config.get("routing_mode", "luna_only"), max_workers=plan_limit(config, args.max_workers), open_workers=args.open_workers, project_root=root, runtime_health=args.runtime_health, sol_medium_supported=args.sol_medium_supported)
+            with args.request.open("rb") as handle:
+                raw = handle.read(256 * 1024 + 1)
+            if len(raw) > 256 * 1024:
+                raise AdvisorError("plan request exceeds read budget")
+            request = json.loads(raw.decode("utf-8"))
+            if not isinstance(request, dict):
+                raise AdvisorError("plan request must be an object")
+            context = request.get("decision_context")
+            payload = {k: v for k, v in request.items() if k != "decision_context"}
+            output = plan_work(payload, budgets=budgets, lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, routing_mode=config.get("routing_mode", "luna_only"), max_workers=plan_limit(config, args.max_workers), open_workers=args.open_workers, project_root=root, runtime_health=args.runtime_health, sol_medium_supported=args.sol_medium_supported)
+            output["plan_id"] = uuid.uuid4().hex
+            if "radar_selection" in config or args.no_radar:
+                import radar_selection
+                output = radar_selection.apply(
+                    output, config, registry=path, scope=scope, calibration=calibration,
+                    caller_disabled=args.no_radar, sol_medium_supported=args.sol_medium_supported,
+                )
             _record_planning_observation(output, path, scope, root)
+            try:
+                import decision_plan
+                output["decision_observation"] = decision_plan.observe(
+                    payload, context, output, config, scope,
+                    caller_disabled=args.no_decision_api,
+                )
+            except Exception:
+                output["decision_observation"] = {
+                    "status": "unavailable", "reason": "decision_observer_unavailable",
+                    "plan_id": output["plan_id"], "production_effect": "none",
+                }
         else:
             output = stats(path, scope)
             import token_usage as usage

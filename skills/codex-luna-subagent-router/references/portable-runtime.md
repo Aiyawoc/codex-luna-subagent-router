@@ -1,19 +1,19 @@
-# 便携 Python 运行环境与完整包安装（v2.6.0）
+# 便携 Python 运行环境与完整包安装
 
 ## 交付边界
 
 Windows x64/ARM64：CPython 3.13.15 官方 embeddable；macOS x64/ARM64：python-build-standalone 3.13.15+20260901 install_only_stripped。固定来源和 SHA256 在仓库 `tools/runtime-lock.json`。每个完整包真正包含解释器、标准库、动态库、许可证、启动器和全部 Skill 文件；运行/安装阶段不再下载 Python，不依赖 uv、pip、系统 Python 或修改 PATH。
 
-源码 Git 不存大型二进制。GitHub 自动生成的 Source code.zip/tar.gz **不是**完整运行包。只有 `router-<版本>-<平台>.zip` 或 `.tar.gz` 才是完整包。版本 2.6.0 在 PR 验证期间尚未正式发布；此时只能选择明确标记的 PR 构建产物，不能把它称作稳定 Release。
+源码 Git 不存大型二进制。GitHub 自动生成的 Source code.zip/tar.gz **不是**完整运行包。只有 `router-<版本>-<平台>.zip` 或 `.tar.gz` 才是完整包。请使用指定版本标签下的完整包及其校验文件。
 
 ## 推荐：交给 Agent 安装
 
 1. 识别宿主系统与 CPU，选择完整平台包。不把 WSL Linux 当作原生 Windows；不提供 Linux 便携包。
-2. 从指定正式 Release（或用户明确选择的 PR 产物）取完整包和对应 SHA256。用 macOS `shasum -a 256` 或 PowerShell `Get-FileHash -Algorithm SHA256` 对照摘要后再解压。摘要证明下载一致性，不代替可信发布源或代码签名。
+2. 从指定版本的 Release（或用户明确选择的 PR 产物）取完整包和对应 SHA256。用 macOS `shasum -a 256` 或 PowerShell `Get-FileHash -Algorithm SHA256` 对照摘要后再解压。摘要证明下载一致性，不代替可信发布源或代码签名。
 3. 解压到已安装 Skill 目录之外。运行 `bin/router doctor --verify`；Windows 用 `bin/router.cmd doctor --verify` 或 `bin/router.ps1`。没有 Python 的机器也可启动。
-4. 先运行 `bin/router inspect_guided_install --json` 检查目标位置是否已经安装 Router。检测到旧安装时，必须先选择 `upgrade`（保留并迁移已有明确选择）或 `fresh`（重装完整包并重新走 6 项引导；不自动删除历史账本）。
+4. 先运行 `bin/router inspect_guided_install --json` 检查目标位置是否已经安装 Router。检测到旧安装时，必须先选择 `upgrade`（保留并迁移已有明确选择）或 `fresh`（重装完整包并重新走 7 项引导，保留历史账本）。
 5. macOS：`bash ./install.sh --global --install-mode upgrade`；Windows：`./install.ps1 --global --install-mode upgrade`。首次安装可使用 `fresh`；项目安装改为 `--project <项目>`。不自动绕过 PowerShell 执行策略；受组织策略限制时使用 `bin/router.cmd install --global --install-mode upgrade` 或向管理员确认。
-6. 安装器输出实际 `installed` 路径。按该路径继续六项引导，不把文件复制成功当作配置/信任完成。
+6. 安装器输出实际 `installed` 路径。按该路径完成[七项引导](codex-guided-install.md)中的待处理项，分别核对安装、配置与客户端信任。
 
 现有 `$CODEX_SKILLS_DIR` 与 `$CODEX_AGENTS_DIR` 覆盖保留。默认全局新装用 `~/.agents/skills`；只有旧 `$CODEX_HOME/skills` 存在时复用旧路径。两处同时安装时拒绝猜测，要求明确指定路径。项目包仍使用 `<项目>/.agents/skills`。
 

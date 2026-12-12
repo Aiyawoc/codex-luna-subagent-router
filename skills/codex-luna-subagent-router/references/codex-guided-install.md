@@ -1,12 +1,21 @@
 # Agent Router · Codex 引导安装与升级
 
-安装、升级是线性任务，不创建 Worker。v2.7.0 的 Core Optimization 不依赖 Decision Engine；正式 Release 前仅使用明确选择的 PR/分支产物。
+## 委派策略更新
+
+Q2现有三项：`luna_only`保留原边界；`adaptive`直接包含主动移交独立工作包，观察目标约30%；`adaptive_aggressive`更积极移交完整工作包，目标约50%。两档共用模型白名单、能力下限和并发上限，比例不保证达成。升级保留已有模式名，不自动切激进档；需告知adaptive行为增强。历史校准适用于两档adaptive。
+
+
+安装或升级时不创建 Worker。请锁定指定的 Release 标签，校验文件名和 SHA-256 后再解压。
 
 ## 必须全量更新
 
 先按 [便携运行环境](portable-runtime.md) 取得并校验当前平台完整包；macOS install.sh / Windows install.ps1 或 bin/router.cmd 安装。源码 ZIP 不含 Python。更新完整包：SKILL.md、VERSION、agents、assets、references、scripts、examples、evals 和所有 bundled profiles。不要只换根 Skill；保留 outcome_store.py、plan_work.py，并全量安装 token_usage.py、usage_reader.py、configure_token_accounting.py、turn_usage.py 和 inspect_guided_install.py。
 
 新版仍清理本 Skill 历史托管 terra-medium.toml/terra-high.toml，其它自定义 profiles 保留。config.toml、非托管 AGENTS.md、routing.json 的选择单独保留/迁移。outcomes.jsonl 与同目录回执文件不在 Skill 包内，不能因升级删除；旧 global 数据不自动重分项目。
+
+2.9.5 将三个托管 Astra 角色更新为 GPT-6.3。保留旧 Lead、历史记录、既有 routing.json 选项与 Codex 全局窗口。使用 ChatGPT 登录 Codex CLI 时，GPT-6.3 Astra 需要 0.177.1 或更新版本。安装不代表模型可用，派遣前核验当前 Host 的精确支持。
+
+安装后用 `bin/router route_advisor context` 复核窗口与预算。确认使用 ChatGPT 登录的会话用 `--billing chatgpt`，自带 API Key 用 `--billing api_key`。未知时使用 `--billing auto`。命令行参数优先于 `routing.json` 的 `context_billing`。在实际安装目录复核 `VERSION`、`doctor --verify` 和 13 个托管角色，确认 `astra_high`、`astra_xhigh`、`astra_max` 使用 `gpt-6.3-astra`。详见 [工作规划](work-planning.md)。
 
 ## 安装前只读盘点与安装方式（必须先完成）
 
@@ -59,8 +68,9 @@
 
 **作用：决定自动 Worker 能使用哪些模型层级，以及是否允许根据能力差距向上路由。不会切换用户当前主 Agent。**
 
-- **`adaptive`（推荐）**：`gpt-6-luna → gpt-6.1-sol → gpt-6-astra`。普通实现/扫描优先 Luna，高歧义多步因果、race/concurrency/lifecycle 等可升 Sol，专家级高风险架构反证可升 Astra；同时也允许昂贵 Lead 向下委派给更便宜 Worker。
-- **`luna_only`**：自动 Worker 只允许 Luna；Luna 能力不足时交回当前 Lead，不自动创建 Sol/Astra Worker。适合需要严格 Worker 成本上限的用户。
+- **`adaptive`（推荐）**：静态基准 `gpt-6-luna → gpt-6.2-sol → gpt-6.3-astra`。普通实现/扫描优先 Luna，高歧义多步因果、race/concurrency/lifecycle 等可升 Sol，专家级高风险架构反证可升 Astra；昂贵 Lead 可向下委派。新增 GPT-6.1 Terra max 仅供有界可验证任务的受限经济比较，不改变静态默认或 Sol/Astra 能力下限。
+- **`adaptive_aggressive`**：同一模型、档位、权限和并发边界，更积极移交浅层但可独立交付的完整工作包。
+- **`luna_only`**：自动 Worker 只允许 Luna；Luna 能力不足时交回当前 Lead，不自动创建 Terra/Sol/Astra Worker。适合需要严格 Worker 成本上限的用户。
 
 主 Agent 始终保持用户自己选择的模型和 reasoning。当前层 max 跨层向上时，上层 Worker effort 至少 medium；不会先牺牲性地用低阶模型失败一次再升级。
 
@@ -96,7 +106,7 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 **作用：允许 Router 使用过去已经真实验收过的 Worker 结果，保守调整以后相似任务的模型/effort；不是自由学习，也不会根据一次成功就降档。**
 
-仅 adaptive 提供 **`conservative`（推荐）** / off。luna_only 时本项不适用。升级模式保留已有明确设置；全新安装在用户选择 adaptive 后重新询问。
+两档 adaptive 均提供 **`conservative`（推荐）** / off。luna_only 时本项不适用。升级模式保留已有明确设置；全新安装在用户选择 adaptive 后重新询问。
 
 ```bash
 ./bin/router configure_evidence_calibration.py --scope user --mode conservative
@@ -108,11 +118,13 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 ### 5. Token 统计与完成摘要
 
+**新装默认关闭。** 新安装 `token_accounting=off`，使用Codex原生用量视图；只有明确需要回溯旧Token审计时选择Router hooks或手动模式。升级保持旧的明确on/off、原Hook、旧账本，不自动改变用户已有统计授权。`bin/router delegation_stats --json`不需要开启Token采集。
+
 **作用：观察主 Agent / SubAgent 的实际 Token 用量、缓存输入、输出和 complete/partial/unavailable 状态。它独立于路由，不会因为开启统计而改变模型选择。**
 
 选项：
 
-- **自动统计（hooks）**：推荐给开发/调优用户；自动采集 UserPromptSubmit、Stop、SubagentStart、SubagentStop。
+- **自动统计（hooks）**：旧版兼容/专项调试选项；自动采集 UserPromptSubmit、Stop、SubagentStart、SubagentStop。
 - **手动统计**：不安装 hooks，按需运行采集命令。
 - **关闭**：不记录新的 Router usage；路由本身仍正常工作。
 
@@ -133,7 +145,7 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 ### 6. Default 模式结构化提问
 
-**作用：只决定 Agent 需要用户选择配置/范围时，是否使用结构化交互界面；不影响是否委派、Luna/Sol/Astra 路由、并发、Calibration 或 Token 统计。**
+**作用：只决定 Agent 需要用户选择配置/范围时，是否使用结构化交互界面；不影响是否委派、模型路由、并发、Calibration 或 Token 统计。**
 
 选项：
 
@@ -143,7 +155,16 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 该项位于第六项；最后的第七项处理可选 API 决策供应商。
 
-### 7. 可选决策模型与供应商（本版新增）
+### 7. 可选决策模型与供应商
+
+**2.9.4 补充：** 是否允许规划入口自动调用是独立的明确选择 `automatic_checkpoints`。旧 enabled=true 不会自动开启；升级盘点会在已开启供应商但缺少该选择时补问，保留供应商、密钥引用和已有超时。向导会说明默认每24小时20次、30秒间隔、同任务同证据10分钟去重和16KiB请求上限。若用户已配置 OpenAI Keychain，可使用以下命令仅开启自动调用，不重新输入或读取密钥：
+
+```bash
+bin/router configure_decision_engine --scope user --provider openai_decisions \
+  --automatic-checkpoints on --json
+```
+
+这不是自动安装步骤：必须得到用户对自动调用及 API 消耗的明确许可。项目级配置优先时，应配置实际有效的项目作用域；不将用户配置强制覆盖到所有项目。`--automatic-checkpoints off` 仅关闭自动检查，手动诊断和凭据仍可保留；`--disable` 关闭整个供应商。
 
 **作用：独立决定是否允许额外 API 调用辅助评估当前任务。默认关闭；即使启用也仅处于 Shadow 模式，不能改变主 Agent、实际 Worker 模型、推理档位、权限、任务计划或预算。**
 
@@ -230,11 +251,11 @@ Decision Engine 现为第七项**显式选择**（但仍默认关闭）；Agents
 /path/to/skill/bin/router route_advisor stats --json
 /path/to/skill/bin/router route_advisor stats --current-scope --json
 /path/to/skill/bin/router route_advisor plan /path/to/work-plan.json \
-  --lead-model gpt-6-astra --lead-effort high \
+  --lead-model gpt-6.3-astra --lead-effort high \
   --open-workers 0 --runtime-health unknown
 ```
 
-stats 默认全部 scope；query 保留精确 family/六轴查询。详情：outcome-collection.md、work-planning.md。Luna 五档、Sol medium/high/xhigh/max、Astra high/xhigh/max profiles 不变，RoutePlan 2.1 不变。
+stats 默认全部 scope；query 保留精确 family/六轴查询。详情：outcome-collection.md、work-planning.md。现有 Luna 五档、Sol medium/high/xhigh/max、Astra high/xhigh/max profile 名称保留；新增 Terra max。Sol medium 证据门、Sol max 显式指定和 RoutePlan 2.1 继续有效。
 
 升级后本地包验收：
 
