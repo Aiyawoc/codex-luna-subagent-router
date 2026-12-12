@@ -9,6 +9,7 @@ import route_advisor as advisor
 import outcome_store as store
 import configure_subagent_limit as concurrency
 import delegation_policy
+import context_policy
 
 RETAIN_REASONS = {"critical_path", "context_not_transferable", "permission_boundary", "external_side_effect", "already_completed"}
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
@@ -60,7 +61,7 @@ def conflict(a, b):
     return any(overlap(x, y) for x in a["write_paths"] for y in b["write_paths"] + b["read_paths"]) or any(overlap(x, y) for x in b["write_paths"] for y in a["read_paths"])
 
 
-def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope, routing_mode="adaptive", max_workers=3, open_workers=0, project_root=None, runtime_health="healthy", sol_medium_supported=False):
+def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope, routing_mode="adaptive", max_workers=3, open_workers=0, project_root=None, runtime_health="healthy", sol_medium_supported=False, budgets=None):
     if not isinstance(payload, dict) or set(payload) - {"version", "tasks", "completed_task_ids", "in_progress_task_ids"} or payload.get("version") != 1:
         raise advisor.AdvisorError("plan requires version=1 and a task list")
     tasks = payload.get("tasks")
@@ -73,8 +74,12 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
     if runtime_health not in ("unknown", "healthy", "degraded"):
         raise advisor.AdvisorError("runtime-health must be unknown, healthy, or degraded")
     limit = session_limit(max_workers, project_root)
+    budgets = budgets or context_policy.limits()
+    input_limits = {name: spec["input_budget"] for name, spec in budgets.items()}
+    lead_limit = input_limits.get(lead_model)
+    context_blocked, estimates = [], {}
     by_id, decisions, groups = {}, [], []
-    allowed = {"task_id", "task_family", "axes", "depends_on", "write_paths", "read_paths", "batch_key", "retain_reason", "independent_review", "work_package"}
+    allowed = {"task_id", "task_family", "axes", "depends_on", "write_paths", "read_paths", "batch_key", "retain_reason", "independent_review", "work_package", "estimated_input_tokens"}
     for t in tasks:
         if not isinstance(t, dict) or set(t) - allowed:
             raise advisor.AdvisorError("task contains unsupported fields; do not include prompt text")
@@ -86,6 +91,7 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
             if key not in t:
                 raise advisor.AdvisorError(f"task missing {key}")
         advisor._validate_axes(t["axes"])
+        estimates[tid] = context_policy.estimate(t)
         delegation_policy.profile(t)
         normalized_paths(t.get("write_paths", []))
         normalized_paths(t.get("read_paths", []))
@@ -257,6 +263,12 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
                 execution_shape, execution_reason = "subagent", reason
         elif decision == "delegate":
             execution_shape, execution_reason = "subagent", reason
+        estimate = estimates[tid]
+        budget = input_limits[rec["model"]] if decision == "delegate" else lead_limit
+        if (decision != "wait" and tid not in completed and estimate is not None
+                and budget is not None and estimate > budget):
+            # Keep ownership intact. The caller must narrow this package and re-plan.
+            context_blocked.append(tid)
         item = dict(
             task_id=tid,
             decision=decision,
@@ -282,14 +294,19 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
         if t.get("batch_key") and not t.get("independent_review"):
             group = next((g for g in groups if g["batch_key"] == t["batch_key"] and g["task_family"] == t["task_family"] and g["axes"] == t["axes"]
                           and (g["model"], g["effort"]) == (rec["model"], rec["effort"])
+                          and context_policy.can_batch(g, estimate, budget)
                           and set(g["depends_on"]) == graph[tid]
                           and not any(i in ancestry[tid] or tid in ancestry[i] for i in g["task_ids"])), None)
         if group is None:
             group = dict(worker_id=tid, task_ids=[], batch_key=t.get("batch_key") if not t.get("independent_review") else None,
                          task_family=t["task_family"], axes=t["axes"], model=rec["model"], effort=rec["effort"], agent_profile=rec["agent_profile"],
+                         estimated_input_tokens=0 if estimate is not None else None,
+                         input_budget=budget,
                          route_direction=rec["route_direction"], read_paths=[], write_paths=[], depends_on=[])
             groups.append(group)
         group["task_ids"].append(tid)
+        if estimate is not None:
+            group["estimated_input_tokens"] += estimate
         group["read_paths"] += normalized_paths(t.get("read_paths", []))
         group["write_paths"] += normalized_paths(t.get("write_paths", []))
         group["depends_on"] = sorted(set(group["depends_on"]) | graph[tid])
@@ -308,7 +325,8 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
         return False
     planned, remaining, waves = set(completed), list(groups), []
     while remaining:
-        ready = [g for g in remaining if set(g["depends_on"]).issubset(planned) and not retained_conflict(g)]
+        ready = [g for g in remaining if g["worker_id"] not in context_blocked
+                 and set(g["depends_on"]).issubset(planned) and not retained_conflict(g)]
         wave = []
         for g in ready:
             if len(wave) >= limit:
@@ -340,13 +358,21 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
     else:
         now_ids = candidate_now
         runtime_health_action = "use_ready_wave"
-    local_parallel = [d["task_id"] for d in decisions if d["decision"] == "lead_only" and d["execution_shape"] == "local_parallel_tools"]
-    local_serial = [
-        d["task_id"] for d in decisions
-        if d["decision"] == "lead_only" and d["execution_shape"] == "local_serial" and d["reason"] != "already_completed"
-    ]
+    # A retained Lead task can depend on an oversized Worker or Lead task.
+    # Withhold it until re-planning, just as the wave scheduler does for workers.
+    def local_tasks(shape):
+        return [d["task_id"] for d in decisions
+                if d["decision"] == "lead_only" and d["execution_shape"] == shape
+                and d["reason"] != "already_completed" and d["task_id"] not in context_blocked
+                and ancestry[d["task_id"]].isdisjoint(context_blocked)]
+
+    local_parallel = local_tasks("local_parallel_tools")
+    local_serial = local_tasks("local_serial")
     return dict(version=1, routing_mode=routing_mode, lead_model=lead_model, lead_effort=lead_effort,
                 delegation_policy=delegation_policy.describe(routing_mode),
+                context_billing=next(iter(budgets.values()))["billing"],
+                model_input_budgets=input_limits, lead_input_budget=lead_limit,
+                context_blocked_task_ids=context_blocked,
                 handoff_candidates=sum(d["handoff_candidate"] for d in decisions),
                 delegated_work_packages=sum(d["decision"] == "delegate" for d in decisions),
                 effective_wave_limit=limit, open_workers=open_workers,
@@ -358,4 +384,4 @@ def plan_work(payload, *, lead_model, lead_effort, calibration, registry, scope,
                 local_parallel_task_ids=local_parallel, local_serial_task_ids=local_serial,
                 planned_waves=waves, ready_worker_ids=now_ids,
                 blocked_worker_ids=[g["worker_id"] for g in remaining],
-                instruction="Run local_parallel_task_ids with independent Lead-native tool concurrency; do not spawn Workers for them. Run local_serial_task_ids in the Lead. Only materialized PendingInit/Running Workers count in open_workers. If runtime health is unknown, spawn only health_probe_worker_id, confirm it materialized with host-visible identity/status, then re-plan as healthy before spawning the rest of the wave. Do not begin an outcome receipt for a spawn acknowledgement alone. A degraded runtime holds new spawns until the original failure is resolved. Preserve thread-limit/server-overload/auth/MCP/model errors separately. No spawn is performed by this planner.")
+                instruction="Narrow or split context_blocked_task_ids and re-plan before execution. With unknown sizes read bounded slices. Run local_parallel_task_ids with independent Lead-native tool concurrency; do not spawn Workers for them. Run local_serial_task_ids in the Lead. Only materialized PendingInit/Running Workers count in open_workers. If runtime health is unknown, spawn only health_probe_worker_id, confirm it materialized with host-visible identity/status, then re-plan as healthy before spawning the rest of the wave. Do not begin an outcome receipt for a spawn acknowledgement alone. A degraded runtime holds new spawns until the original failure is resolved. Preserve thread-limit/server-overload/auth/MCP/model errors separately. No spawn is performed by this planner.")

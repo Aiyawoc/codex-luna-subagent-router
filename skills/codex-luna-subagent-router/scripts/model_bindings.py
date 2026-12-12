@@ -87,7 +87,7 @@ MAX_CONFIG_PROFILES = 32
 MAX_ROLE_CANDIDATES = 128
 ROLE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z')
 RETIRED_MODELS = frozenset(('gpt-5.6', 'gpt-5.6-luna', 'gpt-5.6-sol',
-                            'gpt-5.6-terra', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-astra'))
+                            'gpt-5.6-terra', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2-astra'))
 # Match exact identifiers; punctuation may terminate a mention, but a model
 # suffix or another version must not be reported as the retired identifier.
 INSTRUCTION_MODELS = re.compile(

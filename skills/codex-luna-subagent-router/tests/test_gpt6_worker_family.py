@@ -16,7 +16,7 @@ import validate_route_plan  # noqa: E402
 class Gpt6WorkerFamilyTests(unittest.TestCase):
     def test_current_route_pairs_use_current_worker_family(self):
         models = {model for model, _ in outcome_store.PAIRS}
-        self.assertEqual(models, {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"})
+        self.assertEqual(models, {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"})
         routed = {model for model, _, _, _ in route_advisor.ROUTES}
         self.assertEqual(routed, models)
         self.assertNotIn("gpt-5.6-luna", routed)
@@ -26,6 +26,7 @@ class Gpt6WorkerFamilyTests(unittest.TestCase):
         legacy = set(outcome_store.LEGACY_PAIRS)
         self.assertIn(("gpt-6.1-sol", "medium"), legacy)
         self.assertIn(("gpt-6-astra", "max"), legacy)
+        self.assertIn(("gpt-6.2-astra", "high"), legacy)
         self.assertIn(("gpt-6-sol", "high"), legacy)
         self.assertIn(("gpt-5.6-luna", "high"), legacy)
         self.assertIn(("gpt-5.6-sol", "high"), legacy)
@@ -34,7 +35,7 @@ class Gpt6WorkerFamilyTests(unittest.TestCase):
     def test_route_plan_current_models_are_gpt6_for_luna_and_sol(self):
         self.assertIn("gpt-6-luna", validate_route_plan.ADAPTIVE_MODELS)
         self.assertIn("gpt-6.2-sol", validate_route_plan.ADAPTIVE_MODELS)
-        self.assertIn("gpt-6.2-astra", validate_route_plan.ADAPTIVE_MODELS)
+        self.assertIn("gpt-6.3-astra", validate_route_plan.ADAPTIVE_MODELS)
         self.assertIn("gpt-6.1-terra", validate_route_plan.ADAPTIVE_MODELS)
         self.assertNotIn("gpt-6.1-sol", validate_route_plan.ADAPTIVE_MODELS)
         self.assertNotIn("gpt-6-astra", validate_route_plan.ADAPTIVE_MODELS)

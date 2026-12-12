@@ -31,6 +31,10 @@ Lead 发给 Worker 的 packet 也是可能被人直接查看的 Agent 间消息�
 
 `task_id` 必须与 Worker RoutePlan 一致。`current_user_request` 是简短摘要，不要求逐字复制长提示词。
 
+## 输入预算
+
+将 planner 的 `input_budget` 作为单请求输入预算，交接大任务时在 constraints 中说明可用余量。按需读取文件范围，限制工具返回量，留下路径、关键结论和未解决问题。若已有可靠估算，将整组 `estimated_input_tokens` 放在 RoutePlan 对应 Worker 上。临近预算时交接进度，压缩或分段后再读。详见 [工作规划](work-planning.md)。
+
 ## 只在相关时增加
 
 - `root_request_id`：需要额外根任务关联时；若提供必须匹配 RoutePlan。

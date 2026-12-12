@@ -263,7 +263,7 @@ class PluginDistributionTests(unittest.TestCase):
         (core / "assets/codex-agents/terra-max.toml").unlink()
         for path in (core / "assets/codex-agents").glob("*.toml"):
             path.write_text(path.read_text(encoding="utf-8").replace(
-                "gpt-6.2-sol", "gpt-6.1-sol").replace("gpt-6.2-astra", "gpt-6-astra"), encoding="utf-8")
+                "gpt-6.2-sol", "gpt-6.1-sol").replace("gpt-6.3-astra", "gpt-6-astra"), encoding="utf-8")
         (core / "VERSION").write_text("2.9.5-rc.1\n", encoding="utf-8")
         metadata = tokens.read_json(previous / ".codex-plugin/plugin.json")
         metadata["version"] = "2.9.5-rc.1"
@@ -290,7 +290,7 @@ class PluginDistributionTests(unittest.TestCase):
         profiles = {p.name: p.read_bytes() for p in agents.glob("*.toml")}
         self.assertEqual(len(profiles), 13)
         self.assertIn(b'model = "gpt-6.2-sol"', profiles["sol-high.toml"])
-        self.assertIn(b'model = "gpt-6.2-astra"', profiles["astra-max.toml"])
+        self.assertIn(b'model = "gpt-6.3-astra"', profiles["astra-max.toml"])
         self.assertIn(b'model = "gpt-6.1-terra"', profiles["terra-max.toml"])
         self.assertEqual(ps.read_owner()["transaction_id"], transaction)
         self.assertEqual(self.routing.read_bytes(), self.saved_routing)

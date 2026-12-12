@@ -15,7 +15,7 @@ import model_bindings as bindings
 class ModelInventoryCliTests(Sandbox):
     def test_cli_distinguishes_current_and_retired_generations(self):
         (self.project / 'AGENTS.md').write_text(
-            'Current gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra. '
+            'Current gpt-6.2-sol, gpt-6.3-astra, gpt-6.1-terra. '
             'Avoid gpt-6.1-sol and gpt-6-astra.', encoding='utf-8')
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

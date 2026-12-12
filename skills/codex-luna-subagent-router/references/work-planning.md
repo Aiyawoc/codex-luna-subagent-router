@@ -47,7 +47,7 @@ plan 输出新增 `execution_shape` / `execution_reason`，并列出 `local_para
 
 ```bash
 /path/to/skill/bin/router route_advisor plan /path/to/work-plan.json \
-  --lead-model gpt-6.2-astra --lead-effort high --open-workers ACTUAL_ACTIVE_COUNT
+  --lead-model gpt-6.3-astra --lead-effort high --open-workers ACTUAL_ACTIVE_COUNT
 ```
 
 在项目工作目录运行，配置自动读取。`--project-root /repo` 是全局参数，置于 `plan` 之前。输入模板 `examples/work-plan.json` 不含任务正文，真正的目标和验收稍后放进 Worker packet。路径只用于当前规划，不写进 outcome。
@@ -55,6 +55,16 @@ plan 输出新增 `execution_shape` / `execution_reason`，并列出 `local_para
 规划结果额外显示 `handoff_candidates`、`delegated_work_packages` 与各decision的 `handoff_candidate`。这是决策候选，不代表已spawn；`ready_worker_ids`仍只代表允许尝试Materialization的工作包。新闭环见`lean-delegation.md`。
 
 每个任务有 task_id、task_family、六轴，可选 depends_on、read_paths、write_paths、batch_key、retain_reason、independent_review。相似任务按同一标准分类，不能为了让 Lead 有活干，把一个写成 bounded、另一个任意写成 micro。
+
+## 按模型控制输入
+
+在同一作用域执行 `bin/router route_advisor context`、`recommend` 和 `plan`。已确认 Codex 通过 ChatGPT 登录时传 `--billing chatgpt`，自带 API Key 时传 `--billing api_key`。可将 `context_billing` 写入有效的 routing.json，单次参数优先。身份未知用默认 `auto`，保留 API 余量。切换账号、计费或项目后重新核实。Router 不读取凭据。
+
+- 任务可提供正整数 `estimated_input_tokens`，按单次请求的预计峰值填写。计入指令、历史、工具定义、工具返回、图片和其他输入，缓存部分只算一次。不要使用会话累计用量、输出或剩余额度代替。
+- 合批按安全上界累加。总量超过目标模型 `input_budget` 时分组。已估算任务不和未知量合并，高上下文未知量单独规划。没有可靠估算时不填数，按文件范围和工具输出分段。
+- `context_blocked_task_ids` 需要先减量再规划。按依赖和写入范围拆分，保留授权与验收边界。只执行已放行的工作，不能将超限包原样移给 Lead，不能为增加容量擅自升级模型。更换模型后采用新预算。
+- `validate_route_plan` 用同一计费参数和项目根复核 Worker 的估算。只有用户明确接受潜在长输入费用且当前 Host 确认可容纳时才加 `--allow-long-context`，不放宽 Host 窗口。保留历史时重新估算完整前缀。
+- Router 采用 Codex 可用窗口的 90% 作为规划起点，服从更低的 Host 限制。API 标准输入线为 272,000，另留 16,000 余量。该余量用于意外工具输出和估算偏差，无法保证实际账单。自定义角色文件只绑定模型和档位，窗口由会话控制。
 
 ## Batch / Parallel / Lead
 

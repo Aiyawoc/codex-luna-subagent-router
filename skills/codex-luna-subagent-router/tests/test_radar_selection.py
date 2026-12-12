@@ -55,7 +55,7 @@ def make_plan(registry, *, ready=True):
     result = plan_work.plan_work(dict(version=1, tasks=[dict(
         task_id="radar-fixture-task", task_family="fixture-implementation", axes=AXES,
         read_paths=["src/input.py"], write_paths=["src/output.py"],
-    )]), lead_model="gpt-6.2-astra", lead_effort="high", calibration="off",
+    )]), lead_model="gpt-6.3-astra", lead_effort="high", calibration="off",
         registry=registry, scope="global", runtime_health="healthy")
     result["plan_id"] = "1" * 32
     if not ready:
@@ -235,6 +235,7 @@ class SelectionTests(unittest.TestCase):
         self.rows.extend([row("gpt-5.6-luna", "max", 150, 0, 0),
                           row("gpt-6.1-sol", "high", 150, 0, 0),
                           row("gpt-6-astra", "high", 150, 0, 0),
+                          row("gpt-6.2-astra", "high", 150, 0, 0),
                           row("gpt-6.1-terra", "max", 150, 0, 0),
                           row("gpt-6-luna", "ultra", 150, 0, 0)])
         result = self.choose(config=dict(tier_ceiling="astra", effort_ceiling="max"))
@@ -293,6 +294,21 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(out[key], before[key])
         self.assertEqual(out["workers"][0]["agent_profile"], "sol_high")
         self.assertEqual(out["radar_selection"]["model_calls"], 0)
+
+    def test_radar_cannot_move_a_work_packet_to_a_smaller_budget(self):
+        self.worker["estimated_input_tokens"] = 150_000
+        self.plan["model_input_budgets"]["gpt-6.2-sol"] = 120_000
+        result = self.choose(config=dict(tier_ceiling="sol", effort_ceiling="high"))
+        self.assertFalse(result["changed"])
+        self.assertEqual(result["rejections"]["context_budget_exceeded"], 1)
+
+    def test_radar_preserves_estimate_and_updates_budget_on_selection(self):
+        self.worker["estimated_input_tokens"] = 95_000
+        self.plan["model_input_budgets"]["gpt-6.2-sol"] = 120_000
+        out = self.apply(config=cfg(mode="select", tier_ceiling="sol", effort_ceiling="high"), fetcher=lambda _: raw())
+        self.assertEqual(out["workers"][0]["model"], "gpt-6.2-sol")
+        self.assertEqual(out["workers"][0]["input_budget"], 120_000)
+        self.assertEqual(out["workers"][0]["estimated_input_tokens"], 95_000)
 
     def test_observe_can_recommend_but_not_select(self):
         out = self.apply(config=cfg(mode="observe", tier_ceiling="sol", effort_ceiling="high"), fetcher=lambda _: raw())
@@ -389,7 +405,7 @@ class PlannerEntryTests(unittest.TestCase):
         out = io.StringIO()
         with patch("sys.stdout", out):
             code = route_advisor.main(["--global-scope", "--registry", str(self.registry),
-                "plan", str(self.request), "--lead-model", "gpt-6.2-astra", "--lead-effort", "high",
+                "plan", str(self.request), "--lead-model", "gpt-6.3-astra", "--lead-effort", "high",
                 "--open-workers", "0", "--runtime-health", "healthy", "--no-decision-api", *flags])
         self.assertEqual(code, 0)
         return json.loads(out.getvalue())

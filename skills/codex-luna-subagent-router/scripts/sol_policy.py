@@ -1,10 +1,11 @@
 """Guarded worker efforts. No Host probing, network or configuration writes."""
 from __future__ import annotations
 
+import model_catalog
 import terra_policy
 
-SOL_MODEL = "gpt-6.2-sol"
-SOL_EFFORTS = ("medium", "high", "xhigh", "max")
+SOL_MODEL = model_catalog.SOL
+SOL_EFFORTS = model_catalog.MODELS[SOL_MODEL].efforts
 NEW_PAIRS = frozenset((SOL_MODEL, effort) for effort in ("medium", "max"))
 EXPLICIT_ONLY_PAIRS = frozenset({(SOL_MODEL, "max")})
 

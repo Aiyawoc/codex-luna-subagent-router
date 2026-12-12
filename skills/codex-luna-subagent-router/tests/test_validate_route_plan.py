@@ -90,7 +90,7 @@ class RoutePlanValidationTests(unittest.TestCase):
 
     def test_downward_route_is_visible(self) -> None:
         plan = self.plan()
-        plan["lead_model"] = "gpt-6.2-astra"
+        plan["lead_model"] = "gpt-6.3-astra"
         plan["lead_reasoning_effort"] = "high"
         worker = plan["workers"][0]
         worker["minimum_capability"] = "luna"
@@ -128,7 +128,7 @@ class RoutePlanValidationTests(unittest.TestCase):
             worker["reasoning_effort"] = "medium"
             worker["agent_profile"] = "luna_medium"
         worker = plan["workers"][1]
-        worker["model"] = "gpt-6.2-astra"
+        worker["model"] = "gpt-6.3-astra"
         worker["reasoning_effort"] = "high"
         worker["agent_profile"] = "astra_high"
         worker["user_model_override"] = True

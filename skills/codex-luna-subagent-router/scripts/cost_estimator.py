@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
 
+import model_catalog
 
-PROFILE_VERSION = "openai-standard-2026-11-18"
-LONG_CONTEXT_THRESHOLD = 272_000
+
+PROFILE_VERSION = "openai-api-standard-2026-12-12"
+# Independent of the active Codex window and of ChatGPT plan usage.
+LEGACY_STANDARD_INPUT = dict.fromkeys(("gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol"), 272_000)
 MILLION = Decimal(1_000_000)
 
 # USD per 1M text tokens. Cache writes, tool fees, regional premiums and other
@@ -23,6 +26,10 @@ RATES = {
     "gpt-6.2-sol": {
         "short": {"input": Decimal("2.00"), "cached": Decimal("0.10"), "output": Decimal("10.00")},
         "long": {"input": Decimal("4.00"), "cached": Decimal("0.20"), "output": Decimal("15.00")},
+    },
+    model_catalog.ASTRA: {
+        "short": {"input": Decimal("8.00"), "cached": Decimal("0.40"), "output": Decimal("40.00")},
+        "long": {"input": Decimal("16.00"), "cached": Decimal("0.80"), "output": Decimal("60.00")},
     },
     "gpt-6.2-astra": {
         "short": {"input": Decimal("8.00"), "cached": Decimal("0.40"), "output": Decimal("40.00")},
@@ -61,10 +68,10 @@ def _counter(counts, field):
 
 
 def estimate(model, counts, *, granularity="request"):
-    """Estimate Standard text-token cost; never present the result as a bill.
+    """Estimate API Standard text only, independent of Codex subscription usage.
 
     Request granularity means the counters belong to one model request, so the
-    272K threshold can be applied directly. Receipt-interval granularity means
+    per-model threshold can be applied directly. Receipt-interval granularity means
     the counters are cumulative across an attempt interval. Such an interval can
     prove every request was short only while its total input is <= the threshold.
     Above that point request-level boundaries are required.
@@ -92,7 +99,9 @@ def estimate(model, counts, *, granularity="request"):
         }
     if cached_tokens > input_tokens:
         raise CostEstimateError("cached_input_tokens cannot exceed input_tokens")
-    if granularity == "receipt_interval" and input_tokens > LONG_CONTEXT_THRESHOLD:
+    spec = model_catalog.MODELS.get(model)
+    threshold = spec.api_standard_input if spec is not None else LEGACY_STANDARD_INPUT[model]
+    if granularity == "receipt_interval" and input_tokens > threshold:
         return {
             "status": "incomplete_pricing_granularity",
             "model": model,
@@ -106,7 +115,7 @@ def estimate(model, counts, *, granularity="request"):
                 "output_tokens": output_tokens,
             },
         }
-    context_class = "long" if granularity == "request" and input_tokens > LONG_CONTEXT_THRESHOLD else "short"
+    context_class = "long" if granularity == "request" and input_tokens > threshold else "short"
     rate = RATES[model][context_class]
     uncached = input_tokens - cached_tokens
     amount = (
@@ -120,6 +129,7 @@ def estimate(model, counts, *, granularity="request"):
         "pricing_profile": PROFILE_VERSION,
         "pricing_granularity": granularity,
         "context_class": context_class,
+        "api_standard_input_limit": threshold,
         "estimated_usd": float(amount.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)),
         "counts_used": {
             "input_tokens": input_tokens,

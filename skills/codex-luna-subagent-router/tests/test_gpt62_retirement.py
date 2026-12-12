@@ -23,6 +23,7 @@ AXES = dict(task_kind="scan", task_scope="bounded", reasoning_depth="medium",
 RETIRED = tuple((model, effort) for model, efforts in (
     ("gpt-6.1-sol", ("medium", "high", "xhigh", "max")),
     ("gpt-6-astra", ("high", "xhigh", "max")),
+    ("gpt-6.2-astra", ("high", "xhigh", "max")),
 ) for effort in efforts)
 
 
@@ -54,7 +55,7 @@ class RetirementTests(unittest.TestCase):
 
     def test_retired_leads_remain_identifiable_without_selecting_old_workers(self):
         axes = dict(AXES, task_kind="debug", reasoning_depth="deep")
-        for lead in ("gpt-6.1-sol", "gpt-6-astra"):
+        for lead in ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-astra"):
             result = advisor.recommend(task_family="migration-debug", axes=axes,
                                        lead_model=lead, lead_effort="high", calibration="off",
                                        registry=None, scope="global", now=NOW)
@@ -63,7 +64,7 @@ class RetirementTests(unittest.TestCase):
 
     def test_old_plan_schema_cannot_authorize_retired_profiles(self):
         for schema in ("2.0", "2.1"):
-            for model in ("gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra"):
+            for model in ("gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-astra"):
                 value = json.loads((ROOT / "examples/route-plan.valid.json").read_text())
                 value.update(schema_version=schema, routing_mode="adaptive")
                 value["workers"] = value["workers"][:1]
@@ -103,7 +104,7 @@ class TerraCandidateTests(unittest.TestCase):
 
     def terra_plan(self):
         value = json.loads((ROOT / "examples/route-plan.valid.json").read_text())
-        value.update(routing_mode="adaptive", lead_model="gpt-6.2-astra", lead_reasoning_effort="high")
+        value.update(routing_mode="adaptive", lead_model="gpt-6.3-astra", lead_reasoning_effort="high")
         value["workers"] = value["workers"][:1]
         worker = value["workers"][0]
         worker.update(model=terra_policy.TERRA_MODEL, reasoning_effort="max", agent_profile="terra_max",

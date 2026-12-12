@@ -1,6 +1,6 @@
 # Agent Router
 
-测试候选 **v2.9.5-rc.3（开发中）**：在RC.2的GPT-6.2 Sol/Astra和Terra max基础上，强化早期工作包委派，并增加不依赖Token账本的`delegation_stats`。新安装Router Token统计默认off；升级保留用户原有选择与账本。见[RC.3开发与验收范围](docs/v2.9.5-rc.3-lean-delegation.md)及[RC.2模型迁移](docs/v2.9.5-rc.2-release-notes.md)。
+**v2.9.5-rc.4** 将自动 Astra Worker 更新为 GPT-6.3，并按模型窗口和计费方式控制任务大小。查看[升级说明与预算表](docs/v2.9.5-rc.4-release-notes.md)。
 
 **简体中文** | [English](README.en.md)
 
@@ -35,7 +35,7 @@ Release 继续提供原有 `router-*` 完整包，另外提供四个平台的 `r
 |---|---|
 | **成本优先路由** | 主 Agent 保持用户当前选择；为可下放子任务选择最低足够的 Worker 模型与推理强度。 |
 | **整组任务规划** | 一次评估多个可下放子任务；独立任务可并发，有依赖或写入冲突时分波执行。 |
-| **模型与经济备选** | 静态基准为 `gpt-6-luna → gpt-6.2-sol → gpt-6.2-astra`；`gpt-6.1-terra/max` 仅在限定任务和证据条件下作为经济备选。 |
+| **模型与经济备选** | 静态基准为 `gpt-6-luna → gpt-6.2-sol → gpt-6.3-astra`；`gpt-6.1-terra/max` 仅在限定任务和证据条件下作为经济备选。 |
 | **Worker 复用** | 同一工作流、上下文仍有价值且能力足够时，可复用已完成 Worker。 |
 | **证据复用** | Lead 把仍有效的已确认事实、证据位置和已完成探索交给 Worker；fresh Worker 也无需重复已经充分的探索。 |
 | **验证结果校准** | 可选使用本地已验证结果，对后续路由做保守校准。 |
@@ -63,7 +63,9 @@ Router 不会替用户切换主 Agent；它只决定是否委派以及 Worker �
 
 ### 本版模型迁移与网页评分
 
-升级保留 `sol_medium/high/xhigh/max`、`astra_high/xhigh/max` 等 profile 名称，将其模型绑定更新为6.2；新增 Terra max。原 `routing.json` 无需改写。旧 Sol/Astra 的历史身份、用量与价格保留，旧 Lead 仍可识别；用户明确指定模型时继续执行原有覆盖及 Host 精确支持检查。
+升级保留原有 13 个角色名称和路由偏好。Astra 的 high、xhigh、max 改用 `gpt-6.3-astra`，Sol 继续使用 `gpt-6.2-sol`。旧 Lead 仍可识别，旧记录按原模型统计。派遣前必须确认当前 Host 支持目标型号和档位。
+
+运行 `bin/router route_advisor context` 查看四款模型的输入预算。已确认使用 ChatGPT 登录时加 `--billing chatgpt`，使用 API Key 时加 `--billing api_key`。未确认时默认保留 API 余量。设置作用于规划和预检，保留 Codex 全局配置。
 
 Terra max 仅适用于非 micro、有界、完全可验证、低/中失败代价、浅/中等推理的扫描、研究、复核、验证或 other 任务。它可参与 conservative 下有本地已验证失败证据的有界升级，也可参加已启用的雷达比较；不降低 Sol/Astra 的最低能力要求，不替代实施、深度调试或架构任务的原路线。静态默认与 `luna_only` 保持原边界。
 

@@ -15,7 +15,7 @@ description: 成本优先的 Codex SubAgent 路由。支持 luna_only/adaptive/a
 
 - `luna_only`：只用 `gpt-6-luna`；能力不足由 Lead 接管。
 - `adaptive`：尽早移交，观察目标约30%；`adaptive_aggressive`：更积极移交闭环，目标约50%。不按比例强制spawn；见`references/adaptive-ownership.md`。
-- 基准 `gpt-6-luna` → `gpt-6.2-sol` → `gpt-6.2-astra`；`gpt-6.1-terra/max`受限经济备选见 `references/routing-policy.md`。
+- 基准 `gpt-6-luna` → `gpt-6.2-sol` → `gpt-6.3-astra`；`gpt-6.1-terra/max`受限经济备选见 `references/routing-policy.md`。
 - 旧Sol/Astra退出自动候选，历史身份保留；精确绑定不可证明时 `lead_only`，不静默替换。
 
 自动 Shadow 须开启；请求带真实 `decision_context`，先 `decision_check request.json` 离线预检，再 `route_advisor plan`，不另调API。详见 `references/decision-layer.md`；缺证据跳过，观察不改权限或路由。
@@ -34,11 +34,11 @@ description: 成本优先的 Codex SubAgent 路由。支持 luna_only/adaptive/a
 
 非micro在 `lead_only` 前且完成最小证据收集后，就扫描`work-planning.md`委派机会；Lead不要提前做完Worker调查。可验证、低风险、有write_paths的浅层闭环可以显式声明handoff_ready和implement/test/repair，详见`references/lean-delegation.md`。
 
-多候选用`route_advisor plan`；共享上下文合并，独立任务同波创建再wait。复杂任务0 Worker需`lead_only_reason`。
+用`route_advisor plan`规划多候选。大任务提供`estimated_input_tokens`，超预算先拆分。独立任务同波创建再wait。复杂任务0 Worker需`lead_only_reason`。
 
 仅ready Worker可读雷达选型，见 `references/radar-selection.md`；仍须核验Host身份。
 
-Lead保留决策和验收，不重复Worker工作。优先级不等于必须Lead执行；显式retain边界不变，规划不等于spawn。
+Lead保留决策与验收，不重复调查。遵守retain边界，规划不等于spawn。
 
 ## 采集闭环
 

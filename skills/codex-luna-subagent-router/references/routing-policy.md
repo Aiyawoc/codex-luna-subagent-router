@@ -31,7 +31,7 @@ Lead 提供非敏感 task_family 和 task_kind/task_scope/reasoning_depth/verifi
 
 luna_only 自动 Worker 只允许 gpt-6-luna，low/medium/high/xhigh/max 选最低足够；Luna 不足交回 Lead。
 
-adaptive / adaptive_aggressive 的静态基准为 gpt-6-luna / gpt-6.2-sol / gpt-6.2-astra；gpt-6.1-terra 仅有 max 经济备选。当前 profiles：Luna low/medium/high/xhigh/max、Terra max、Sol medium/high/xhigh/max、Astra high/xhigh/max。支持集合不等于无条件自动候选，Sol medium 的 Host 证据门和 Sol max 的用户显式指定门继续有效，不新增 Sol/Astra low 或 ultra。
+adaptive / adaptive_aggressive 的静态基准为 gpt-6-luna / gpt-6.2-sol / gpt-6.3-astra；gpt-6.1-terra 仅有 max 经济备选。当前 profiles：Luna low/medium/high/xhigh/max、Terra max、Sol medium/high/xhigh/max、Astra high/xhigh/max。支持集合不等于无条件自动候选，Sol medium 的 Host 证据门和 Sol max 的用户显式指定门继续有效，不新增 Sol/Astra low 或 ultra。
 
 ### GPT-6.1 Terra max 经济备选
 
@@ -41,11 +41,11 @@ adaptive / adaptive_aggressive 的静态基准为 gpt-6-luna / gpt-6.2-sol / gpt
 
 启用 radar select 后，Terra max 也可进入符合条件任务的经济比较，但仍需当前 Host 对精确 model+effort 的证据，并满足原模型/effort 上限、成本上限、已验证失败与委派方向约束。网页高分不能单独授权升级。luna_only 不自动创建 Terra；其它 Terra 档位不因一个 max 评分而获得授权，详见 `radar-selection.md`。
 
-### GPT-6.2 升级与旧型号退役
+### GPT-6.3 Astra 升级与旧型号退役
 
-现有 sol_medium/high/xhigh/max、astra_high/xhigh/max profile 名称保持不变，完整升级时将托管绑定更新为 gpt-6.2-sol / gpt-6.2-astra；无需为本次模型变更改写 routing.json。安装配置不是 Host 已接受模型的证明，旧版本的能力快照也不能当作6.2精确支持证据。
+现有 sol_medium/high/xhigh/max、astra_high/xhigh/max profile 名称保持不变，完整升级时将托管绑定更新为 gpt-6.2-sol / gpt-6.3-astra；无需为本次模型变更改写 routing.json。安装配置不是 Host 已接受模型的证明，旧版本的能力快照也不能当作新型号的精确支持证据。
 
-gpt-6.1-sol / gpt-6-sol / gpt-5.6-sol / gpt-6-astra 及既有更旧型号退出新自动候选；历史 outcome/usage 的 model、effort、价格及 Lead identity 保留原值，不重标为6.2。旧模型成功样本不自动成为新模型的同模型能力证据。用户明确覆盖仍按原规则核实，不因自动退役而改写当前 Lead；这也不表示 OpenAI 已关闭旧模型的服务。
+gpt-6.1-sol / gpt-6-sol / gpt-5.6-sol / gpt-6-astra / gpt-6.2-astra 及既有更旧型号退出新自动候选；历史 outcome/usage 的 model、effort、价格及 Lead identity 保留原值，不改写历史型号。旧模型成功样本不自动成为新模型的同模型能力证据。用户明确覆盖仍按原规则核实，不因自动退役而改写当前 Lead；这也不表示 OpenAI 已关闭旧模型的服务。
 
 旧 `gpt-5.6` alias 不用于自动 installed profile / RoutePlan / spawn。未预装组合只有 live spawn 精确支持 model+effort 才允许；不能验证时 lead_only，不静默继承。用户本轮明确覆盖可记录，但不能越过平台/权限边界。
 

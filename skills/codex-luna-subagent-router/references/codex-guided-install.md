@@ -13,7 +13,9 @@ Q2现有三项：`luna_only`保留原边界；`adaptive`直接包含主动移交
 
 新版仍清理本 Skill 历史托管 terra-medium.toml/terra-high.toml，其它自定义 profiles 保留。config.toml、非托管 AGENTS.md、routing.json 的选择单独保留/迁移。outcomes.jsonl 与同目录回执文件不在 Skill 包内，不能因升级删除；旧 global 数据不自动重分项目。
 
-2.9.5-rc.2 将同名托管 Sol/Astra profiles 绑定更新为 GPT-6.2，并新增 GPT-6.1 Terra max；原模型ID仍用于历史账本和旧Lead识别。routing.json 的既有模式、并发、授权、Decision/Radar及统计选择无需因模型更新而改变。新profile和旧型号退役规则见 `routing-policy.md`；安装后仍需当前Host精确支持证据。
+2.9.5-rc.4 将三个托管 Astra 角色更新为 GPT-6.3。保留旧 Lead、历史记录、既有 routing.json 选项与 Codex 全局窗口。使用 ChatGPT 登录 Codex CLI 时，GPT-6.3 Astra 需要 0.177.1 或更新版本。安装不代表模型可用，派遣前核验当前 Host 的精确支持。
+
+安装后用 `bin/router route_advisor context` 复核窗口与预算。确认使用 ChatGPT 登录的会话用 `--billing chatgpt`，自带 API Key 用 `--billing api_key`。未知时保留默认 `auto`。详见 [工作规划](work-planning.md)。
 
 ## 安装前只读盘点与安装方式（必须先完成）
 
@@ -66,7 +68,7 @@ Q2现有三项：`luna_only`保留原边界；`adaptive`直接包含主动移交
 
 **作用：决定自动 Worker 能使用哪些模型层级，以及是否允许根据能力差距向上路由。不会切换用户当前主 Agent。**
 
-- **`adaptive`（推荐）**：静态基准 `gpt-6-luna → gpt-6.2-sol → gpt-6.2-astra`。普通实现/扫描优先 Luna，高歧义多步因果、race/concurrency/lifecycle 等可升 Sol，专家级高风险架构反证可升 Astra；昂贵 Lead 可向下委派。新增 GPT-6.1 Terra max 仅供有界可验证任务的受限经济比较，不改变静态默认或 Sol/Astra 能力下限。
+- **`adaptive`（推荐）**：静态基准 `gpt-6-luna → gpt-6.2-sol → gpt-6.3-astra`。普通实现/扫描优先 Luna，高歧义多步因果、race/concurrency/lifecycle 等可升 Sol，专家级高风险架构反证可升 Astra；昂贵 Lead 可向下委派。新增 GPT-6.1 Terra max 仅供有界可验证任务的受限经济比较，不改变静态默认或 Sol/Astra 能力下限。
 - **`adaptive_aggressive`**：同一模型、档位、权限和并发边界，更积极移交浅层但可独立交付的完整工作包。
 - **`luna_only`**：自动 Worker 只允许 Luna；Luna 能力不足时交回当前 Lead，不自动创建 Terra/Sol/Astra Worker。适合需要严格 Worker 成本上限的用户。
 
@@ -249,7 +251,7 @@ Decision Engine 现为第七项**显式选择**（但仍默认关闭）；Agents
 /path/to/skill/bin/router route_advisor stats --json
 /path/to/skill/bin/router route_advisor stats --current-scope --json
 /path/to/skill/bin/router route_advisor plan /path/to/work-plan.json \
-  --lead-model gpt-6.2-astra --lead-effort high \
+  --lead-model gpt-6.3-astra --lead-effort high \
   --open-workers 0 --runtime-health unknown
 ```
 

@@ -1,6 +1,6 @@
 # Agent Router
 
-Development candidate **v2.9.5-rc.3** retains GPT-6.2 Sol/Astra and GPT-6.1 Terra max, prioritizes earlier handoff of bounded delivery, and introduces `router delegation_stats --json` without reading Token logs. New installs default Router Token Accounting to off; upgrades preserve existing opt-ins and ledgers. See [RC.3 scope and acceptance](docs/v2.9.5-rc.3-lean-delegation.md).
+**v2.9.5-rc.4** moves Astra Workers to GPT-6.3 and sizes work packets by model and billing source. See the [migration notes and budget matrix](docs/v2.9.5-rc.4-release-notes.md).
 
 [简体中文](README.md) | **English**
 
@@ -35,7 +35,7 @@ Read [plugin installation, migration and rollback](skills/codex-luna-subagent-ro
 |---|---|
 | **Cost-first routing** | Keep the current Lead unchanged and choose the cheapest sufficient Worker model and reasoning effort for delegable work. |
 | **Whole-workload planning** | Evaluate multiple delegable tasks together; run independent work concurrently and serialize dependencies or write conflicts. |
-| **Models and economy option** | The static baseline is `gpt-6-luna → gpt-6.2-sol → gpt-6.2-astra`; `gpt-6.1-terra/max` is an economy option only for eligible tasks with the required evidence. |
+| **Models and economy option** | The static baseline is `gpt-6-luna → gpt-6.2-sol → gpt-6.3-astra`; `gpt-6.1-terra/max` is an economy option only for eligible tasks with the required evidence. |
 | **Worker reuse** | Reuse a completed Worker when the workstream matches, context is still valuable, and the route remains sufficient. |
 | **Evidence reuse** | Pass still-valid confirmed facts, evidence locations, and completed exploration to Workers so fresh Workers do not repeat sufficient discovery. |
 | **Verified-outcome calibration** | Optionally use local verified results to adjust later routing conservatively. |
@@ -63,7 +63,9 @@ The Router does not switch the user's Lead model. It decides whether to delegate
 
 ### Model migration and website scores
 
-The existing `sol_medium/high/xhigh/max` and `astra_high/xhigh/max` profile names now bind to GPT-6.2; Terra max is added separately. Existing `routing.json` choices need no rewrite. Historical Sol/Astra identities, usage and rate cards remain intact, and older Lead identities remain recognizable. Explicit user overrides keep the existing exact Host support and permission checks.
+All 13 role names and existing routing choices stay in place. The Astra high, xhigh and max profiles now bind to `gpt-6.3-astra`. Sol stays on `gpt-6.2-sol`. Verify exact model and effort support before dispatch. Historical Lead identities, outcomes and rates remain separate.
+
+Run `bin/router route_advisor context` to inspect budgets. Use `--billing chatgpt` for a confirmed ChatGPT sign-in or `--billing api_key` for Codex with an API key. Unknown billing keeps the API guard. The planner checks `estimated_input_tokens` before combining or dispatching tasks. Codex global settings are left intact.
 
 Terra max is limited to non-micro, bounded, fully verifiable scan, research, review, verification or other tasks with shallow/medium reasoning and low/medium failure cost. It may participate in bounded escalation based on locally verified failures under conservative calibration, or in enabled radar selection. It cannot lower a Sol/Astra capability floor or replace implementation, deep-debugging or architecture routes. The static defaults and `luna_only` boundary remain unchanged.
 

@@ -71,8 +71,15 @@ def main():
         rpath.write_text(json.dumps({'schema_version':'2.0','routing_mode':'adaptive','token_accounting':'off'}))
         (home/'config.toml').write_text('[agents]\nmax_concurrent_threads_per_session = 2\n')
         plan=json.loads(execute([*launcher(root),'route_advisor','--project-root',str(project),'plan',str(root/'examples/work-plan.json'),
-                                '--lead-model','gpt-6.2-astra','--lead-effort','high','--open-workers','0'],project,env))
+                                '--lead-model','gpt-6.3-astra','--lead-effort','high','--open-workers','0'],project,env))
         assert plan['effective_wave_limit']==2
+        assert plan['lead_input_budget']==244800
+        assert plan['model_input_budgets']['gpt-6.2-sol']==256000
+        for billing, expected in [('chatgpt',450000),('api_key',256000)]:
+            budgets=json.loads(execute([*launcher(root),'route_advisor','context','--billing',billing],project,env))
+            assert not budgets['applied_to_host']
+            assert budgets['models']['gpt-6.1-terra']['input_budget']==expected
+            assert budgets['models']['gpt-6.3-astra']['api_standard_input']==272000
         # New lightweight metrics never infer actual Worker creation from a
         # ready planner response, and work even with Token accounting off.
         delegation=json.loads(execute([*launcher(root),'delegation_stats','--all-scopes','--json'],project,env))
@@ -88,7 +95,7 @@ def main():
         installed=base/'installed skills/codex-luna-subagent-router'
         profiles={p.name:tomllib.loads(p.read_text(encoding='utf-8')) for p in (home/'agents').glob('*.toml')}
         assert len(profiles)==13
-        for family,model in [('sol','gpt-6.2-sol'),('astra','gpt-6.2-astra')]:
+        for family,model in [('sol','gpt-6.2-sol'),('astra','gpt-6.3-astra')]:
             assert all(value['model']==model for name,value in profiles.items() if name.startswith(family+'-'))
         assert profiles['terra-max.toml']['model']=='gpt-6.1-terra'
         assert profiles['terra-max.toml']['model_reasoning_effort']=='max'
@@ -137,7 +144,7 @@ def main():
         automatic=json.loads(execute([
             *launcher(installed),'route_advisor','--global-scope','plan',
             str(installed/'examples/work-plan-shadow.json'),
-            '--lead-model','gpt-6.2-astra','--lead-effort','high',
+            '--lead-model','gpt-6.3-astra','--lead-effort','high',
             '--open-workers','0','--runtime-health','healthy',
         ],project,env))
         observation=automatic['decision_observation']

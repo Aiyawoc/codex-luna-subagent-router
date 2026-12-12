@@ -57,7 +57,7 @@ class StaticAdvisorTests(unittest.TestCase):
                 registry=Path(temp) / "outcomes.jsonl",
                 scope="project-a",
             )
-        self.assertEqual(result["model"], "gpt-6.2-astra")
+        self.assertEqual(result["model"], "gpt-6.3-astra")
         self.assertEqual(result["effort"], "xhigh")
         self.assertEqual(result["route_direction"], "up")
 

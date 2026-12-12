@@ -37,7 +37,7 @@ class UpwardRoutingPolicyTests(unittest.TestCase):
 
         sol_expert = cases["sol-max-expert-uproute-effort-floor"]
         self.assertEqual(sol_expert["lead_model"], "gpt-6.2-sol")
-        self.assertEqual(sol_expert["expected_model"], "gpt-6.2-astra")
+        self.assertEqual(sol_expert["expected_model"], "gpt-6.3-astra")
         self.assertEqual(sol_expert["minimum_upward_effort"], "medium")
 
     def test_read_heavy_no_longer_auto_routes_to_terra(self) -> None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.5-rc.4 · GPT-6.3 Astra and context budgets (2026-12-12)
+
+- Astra 自动档位迁移到 `gpt-6.3-astra`。继续识别旧 Lead、回执、历史规划和费用，旧样本不会用于新一代校准。
+- 分开记录 Codex 默认窗口、最大窗口、API 总窗口和标准输入计费上限。新增 `route_advisor context`。计费来源未知时按 API 保守规划。
+- 按任务估算控制合批、依赖放行、雷达选型与派遣前复核。保留用户全局配置和原有路由策略。详见[升级说明](docs/v2.9.5-rc.4-release-notes.md)。
+
 ## 2.9.5-rc.3 · Lean Delegation candidate (2026-11-18)
 
 - 新安装默认关闭 Router Token Accounting，交给Codex原生用量视图；升级保留用户已有on/off、hooks和历史Token账本。完整Token读取、导出与手动统计均保留为明确启用的兼容功能，不自动删除数据或信任。

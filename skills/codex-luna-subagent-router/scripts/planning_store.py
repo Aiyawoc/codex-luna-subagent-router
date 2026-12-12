@@ -84,7 +84,7 @@ def from_plan(plan, scope_id):
     return row
 
 
-def validate(row):
+def validate(row, *, historical=False):
     required = {
         "schema_version", "plan_id", "scope_id", "router_version", "routing_mode",
         "lead_model", "lead_effort", "task_count", "execution_shapes",
@@ -121,7 +121,7 @@ def validate(row):
             if (not isinstance(route, dict) or set(route) != {"worker_key", "model", "effort", "ready"}
                     or not isinstance(route["worker_key"], str)
                     or not re.fullmatch(r"[0-9a-f]{64}", route["worker_key"])
-                    or (route["model"], route["effort"]) not in store.PAIRS
+                    or (route["model"], route["effort"]) not in (store.KNOWN_PAIRS if historical else store.PAIRS)
                     or type(route["ready"]) is not bool or route["worker_key"] in keys):
                 raise store.StoreError("invalid worker linkage metadata")
             keys.add(route["worker_key"])
@@ -160,7 +160,7 @@ def read(path=None):
     valid = []
     for row in rows:
         try:
-            valid.append(validate(row))
+            valid.append(validate(row, historical=True))
         except (ValueError, TypeError, KeyError):
             invalid += 1
     return valid, invalid

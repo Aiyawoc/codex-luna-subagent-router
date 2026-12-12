@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import delegation_policy
+import model_catalog
 
 import hashlib
 import json
@@ -26,13 +27,9 @@ AXES = {
     "failure_cost": ("low", "medium", "high"),
     "context_volume": ("low", "medium", "high"),
 }
-PAIRS = tuple((model, effort) for model, efforts in (
-    ("gpt-6-luna", ("low", "medium", "high", "xhigh", "max")),
-    ("gpt-6.1-terra", ("max",)),
-    ("gpt-6.2-sol", ("medium", "high", "xhigh", "max")),
-    ("gpt-6.2-astra", ("high", "xhigh", "max")),
-) for effort in efforts)
+PAIRS = model_catalog.PAIRS
 LEGACY_PAIRS = tuple((model, effort) for model, efforts in (
+    ("gpt-6.2-astra", ("high", "xhigh", "max")),
     ("gpt-6.1-sol", ("medium", "high", "xhigh", "max")),
     ("gpt-6-astra", ("high", "xhigh", "max")),
     ("gpt-6-sol", ("high", "xhigh")),

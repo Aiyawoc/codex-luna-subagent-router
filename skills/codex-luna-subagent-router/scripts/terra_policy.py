@@ -1,7 +1,9 @@
 """Bounded economic Terra option; never a substitute for deep Sol/Astra work."""
 from __future__ import annotations
 
-TERRA_MODEL = "gpt-6.1-terra"
+import model_catalog
+
+TERRA_MODEL = model_catalog.TERRA
 TERRA_PAIR = (TERRA_MODEL, "max")
 
 

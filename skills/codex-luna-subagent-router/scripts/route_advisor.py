@@ -20,6 +20,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import outcome_store as store
 import sol_policy
+import model_catalog
+import context_policy
 
 POLICY_VERSION = store.POLICY_VERSION
 ROUTER_VERSION = store.ROUTER_VERSION
@@ -34,13 +36,12 @@ CONTEXT_VOLUMES = store.AXES["context_volume"]
 CALIBRATION_MODES = ("off", "conservative")
 OUTCOMES = ("verified_pass", "verified_fail", "partial")
 ROUTE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-LEAD_EFFORTS = ("none",) + ROUTE_EFFORTS
+LEAD_EFFORTS = ("none",) + ROUTE_EFFORTS + ("ultra", "persistent")
 EFFORT_RANK = {e: i for i, e in enumerate(ROUTE_EFFORTS)}
 TIER_BY_MODEL = {
-    "gpt-6-luna": "luna", "gpt-6.1-terra": "terra",
-    "gpt-6.2-sol": "sol", "gpt-6.2-astra": "astra",
+    **{m: spec.tier for m, spec in model_catalog.MODELS.items()},
     # Legacy Lead identities remain understandable during migration, but are never automatic Worker routes.
-    "gpt-6.1-sol": "sol", "gpt-6-astra": "astra",
+    "gpt-6.1-sol": "sol", "gpt-6-astra": "astra", "gpt-6.2-astra": "astra",
     "gpt-6-sol": "sol", "gpt-5.6-luna": "luna", "gpt-5.6-sol": "sol", "gpt-5.6": "sol",
 }
 TIER_RANK = {"luna": 0, "terra": 1, "sol": 2, "astra": 3}
@@ -116,7 +117,7 @@ def classify_static(axes):
     """Preserve v2.5.0 static policy; workload planning does not force upgrades."""
     kind, scope, depth, verifiable, failcost, volume = (axes[k] for k in ("task_kind", "task_scope", "reasoning_depth", "verifiability", "failure_cost", "context_volume"))
     def pick(tier, effort, rule):
-        model = {"luna": "gpt-6-luna", "sol": "gpt-6.2-sol", "astra": "gpt-6.2-astra"}[tier]
+        model = model_catalog.BY_TIER[tier]
         return _route(model, effort), rule
     if scope == "micro":
         return pick("luna", "low", "micro-task")
@@ -257,6 +258,8 @@ def recommend(*, task_family, axes, lead_model, lead_effort, calibration, regist
     _validate_axes(axes)
     if calibration not in CALIBRATION_MODES or lead_effort not in LEAD_EFFORTS:
         raise AdvisorError("invalid calibration or lead effort")
+    if lead_effort in ("ultra", "persistent") and lead_model != model_catalog.ASTRA:
+        raise AdvisorError("unsupported extended Lead mode for this model")
     base, rule = classify_static(axes)
     if sol_medium_supported is True and sol_policy.medium_eligible(axes) and (base["model"], base["effort"]) == (sol_policy.SOL_MODEL, "high"):
         base, rule = _route(sol_policy.SOL_MODEL, "medium"), "verified-host-bounded-sol-medium"
@@ -340,11 +343,13 @@ def _parser():
     g.add_argument("--project-root")
     g.add_argument("--global-scope", action="store_true")
     commands = p.add_subparsers(dest="command", required=True)
+    context_policy.add_arguments(commands.add_parser("context", help="Show per-model budgets and Codex settings without writing them."))
     for name in ("recommend", "record", "query", "begin"):
         sub = commands.add_parser(name)
         sub.add_argument("--task-family", required=True)
         _add_axes(sub)
         if name == "recommend":
+            context_policy.add_arguments(sub)
             sub.add_argument("--lead-model", required=True)
             sub.add_argument("--lead-effort", choices=LEAD_EFFORTS, required=True)
             sub.add_argument("--calibration", choices=CALIBRATION_MODES)
@@ -366,7 +371,7 @@ def _parser():
     sub.add_argument("--outcome", choices=OUTCOMES, required=True)
     sub.add_argument("--verification-summary", required=True)
     sub.add_argument("--observed-model")
-    sub.add_argument("--observed-effort", choices=LEAD_EFFORTS)
+    sub.add_argument("--observed-effort", choices=("none",) + ROUTE_EFFORTS)
     sub.add_argument("--identity-source", choices=("unknown", "runtime_metadata", "spawn_response"), default="unknown")
     sub.add_argument("--completion-reason", choices=store.REASONS, default="accepted")
     sub.add_argument("--usage-agent-id")
@@ -376,6 +381,7 @@ def _parser():
     sub.add_argument("--current-scope", action="store_true")
     sub.add_argument("--json", action="store_true")
     sub = commands.add_parser("plan")
+    context_policy.add_arguments(sub)
     sub.add_argument("request", type=Path)
     sub.add_argument("--lead-model", required=True)
     sub.add_argument("--lead-effort", choices=LEAD_EFFORTS, required=True)
@@ -411,14 +417,20 @@ def main(argv=None):
             scope, root = None, None  # Receipt fixes the original scope; never use cwd.
         else:
             scope, root = store.resolve_scope(args.project_root, args.global_scope)
-        config = store.effective_config(root) if args.command in ("begin", "record", "recommend", "plan") else {}
+        config = store.effective_config(root) if args.command in ("begin", "record", "recommend", "plan", "context") else {}
         calibration = getattr(args, "calibration", None) or config.get("evidence_calibration", "off")
         if args.command in ("begin", "record") and (config.get("routing_mode") not in delegation_policy.ADAPTIVE_MODES or calibration != "conservative"):
             raise AdvisorError("collection is off; explicitly enable adaptive + conservative in effective routing.json")
-        if args.command == "recommend":
+        if args.command in ("context", "recommend", "plan"):
+            budgets = context_policy.resolve(args, config, root)
+        if args.command == "context":
+            output = context_policy.describe(budgets)
+        elif args.command == "recommend":
             if config.get("routing_mode") not in delegation_policy.ADAPTIVE_MODES:
                 raise AdvisorError("effective routing mode is not adaptive; use the Luna-only policy")
             output = recommend(task_family=args.task_family, axes=_axes_from_args(args), lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, sol_medium_supported=args.sol_medium_supported)
+            output["worker_context"] = budgets[output["model"]]
+            output["lead_context"] = budgets.get(args.lead_model)
         elif args.command in ("begin", "record"):
             data = dict(scope_id=scope, task_family=args.task_family, axes=_axes_from_args(args), model=args.model, effort=args.effort, route_binding=args.route_binding)
             if args.command == "begin":
@@ -496,7 +508,7 @@ def main(argv=None):
                 raise AdvisorError("plan request must be an object")
             context = request.get("decision_context")
             payload = {k: v for k, v in request.items() if k != "decision_context"}
-            output = plan_work(payload, lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, routing_mode=config.get("routing_mode", "luna_only"), max_workers=plan_limit(config, args.max_workers), open_workers=args.open_workers, project_root=root, runtime_health=args.runtime_health, sol_medium_supported=args.sol_medium_supported)
+            output = plan_work(payload, budgets=budgets, lead_model=args.lead_model, lead_effort=args.lead_effort, calibration=calibration, registry=path, scope=scope, routing_mode=config.get("routing_mode", "luna_only"), max_workers=plan_limit(config, args.max_workers), open_workers=args.open_workers, project_root=root, runtime_health=args.runtime_health, sol_medium_supported=args.sol_medium_supported)
             output["plan_id"] = uuid.uuid4().hex
             if "radar_selection" in config or args.no_radar:
                 import radar_selection

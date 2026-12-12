@@ -112,6 +112,9 @@ def choose(worker, plan, rows, config, *, records=(), sol_medium_supported=False
             reason = "outside_authorized_ceiling"
         elif plan["routing_mode"] == "luna_only" and key[0] != "gpt-6-luna":
             reason = "luna_only"
+        elif (worker.get("estimated_input_tokens") is not None
+              and worker["estimated_input_tokens"] > plan["model_input_budgets"][key[0]]):
+            reason = "context_budget_exceeded"
         elif key in failures:
             reason = "verified_local_failure"
         elif advisor._route_direction(plan["lead_model"], key[0]) != worker["route_direction"]:
@@ -218,6 +221,8 @@ def apply(plan, config, *, registry, scope, calibration="off", caller_disabled=F
             selected = next(w for w in output["workers"] if w["worker_id"] == worker["worker_id"])
             for key in ("model", "effort", "agent_profile"):
                 selected[key] = route[key]
+            if "model_input_budgets" in output:
+                selected["input_budget"] = output["model_input_budgets"][route["model"]]
             for task in output["decisions"]:
                 if task.get("worker_id") == worker["worker_id"]:
                     for key in ("model", "effort", "agent_profile"):

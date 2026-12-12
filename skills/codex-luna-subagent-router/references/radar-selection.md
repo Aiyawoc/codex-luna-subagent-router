@@ -1,4 +1,4 @@
-# Delegation-time model score comparison (v2.9.5-rc.2 candidate)
+# Delegation-time model score comparison (v2.9.5-rc.4)
 
 This feature is separate from the Decisions API's Shadow task assessment. It only reads the total-score table requested by the user:
 
@@ -41,7 +41,7 @@ Skip for one plan: add `--no-radar`. A completely offline baseline should specif
 
 ## Selection policy
 
-Hard gates come first: current automatic model/effort whitelist, task capability tier, user's Luna-only policy, explicit upper tier/effort ceilings, Host-specific effort evidence, local verified failures and existing wave/delegation benefit. Sol/Astra now use `gpt-6.2-sol` / `gpt-6.2-astra`. Sol medium retains its evidence gate and Sol max remains explicit-only. Retired Sol/Astra versions, GPT-5.6 Terra and ultra are not enabled by a website row. Crossing above/below the Lead capability direction is prohibited because that could invalidate wave scheduling.
+Hard gates come first: current automatic model/effort whitelist, task capability tier, user's Luna-only policy, explicit upper tier/effort ceilings, Host-specific effort evidence, local verified failures and existing wave/delegation benefit. Sol/Astra now use `gpt-6.2-sol` / `gpt-6.3-astra`. Sol medium retains its evidence gate and Sol max remains explicit-only. Retired Sol/Astra versions, GPT-5.6 Terra and ultra are not enabled by a website row. A candidate must also fit the entire group's estimated input. Apply the selected model's budget after a switch. Crossing above/below the Lead capability direction is prohibited because that could invalidate wave scheduling.
 
 `gpt-6.1-terra/max` is the only new Terra candidate. It requires a non-micro, bounded task; full verifiability; low/medium failure cost; shallow/medium reasoning; and kind scan/research/review/verification/other. Implementation, deep debugging and architecture are ineligible, and a Sol/Astra minimum capability never falls to Terra. Static baseline choices are unchanged. Exact Host support and all configured ceilings still apply even when the public table contains other Terra efforts.
 

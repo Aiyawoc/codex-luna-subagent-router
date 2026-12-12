@@ -110,7 +110,7 @@ def collect(registry=None, usage_path=None, *, scope=None):
         "routes": routes,
         "registry_diagnostics": diagnostics,
         "limitation": (
-            "Receipt-bound Standard text-token estimate only. Receipt intervals above the long-context threshold are "
+            "API Standard text-token equivalent only. Codex plan usage and credits are separate. Receipt intervals above the long-context threshold are "
             "left unestimated unless request-level context boundaries are available; cumulative interval input is never "
             "treated as one long request. Excludes cache writes, tool fees, regional/processing-tier adjustments and "
             "non-text modalities. No counterfactual savings claim and no production routing effect."

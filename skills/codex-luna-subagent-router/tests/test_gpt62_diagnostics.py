@@ -8,8 +8,8 @@ from test_token_accounting import Sandbox
 import model_bindings as bindings
 import token_usage
 
-CURRENT = ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra")
-RETIRED = ("gpt-6.1-sol", "gpt-6-astra")
+CURRENT = ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra")
+RETIRED = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-astra")
 
 
 class Gpt62DiagnosticTests(Sandbox):
@@ -58,7 +58,7 @@ class Gpt62DiagnosticTests(Sandbox):
     def test_legacy_mentions_obey_identifier_boundaries(self):
         text = (
             "Avoid gpt-6.1-sol. Historical (gpt-6-astra), gpt-6-sol; gpt-5.6-terra。 "
-            "Current gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra. "
+            "Current gpt-6.2-sol, gpt-6.3-astra, gpt-6.1-terra. "
             "Distinct xgpt-6.1-sol gpt-6.1-sol-extra gpt-6.1-sol.preview "
             "gpt-6-astra_foo gpt-6-astra.2 gpt-5.6-terra-extra."
         )
@@ -91,9 +91,9 @@ class Gpt62DiagnosticTests(Sandbox):
         before = copy.deepcopy(workers)
         result = bindings.inventory(self.project, workers)
         self.assertEqual(result["saved_observed_models"], {model: 1 for model in CURRENT + RETIRED})
-        for model, label in (("gpt-6.2-sol", "Sol"), ("gpt-6.2-astra", "Astra"),
+        for model, label in (("gpt-6.2-sol", "Sol"), ("gpt-6.3-astra", "Astra"),
                              ("gpt-6.1-terra", "Terra"), ("gpt-6.1-sol", "Sol"),
-                             ("gpt-6-astra", "Astra")):
+                             ("gpt-6-astra", "Astra"), ("gpt-6.2-astra", "Astra")):
             with self.subTest(model=model):
                 self.assertEqual(token_usage.model_label({"model": model, "effort": "max"}), label + " max")
         self.assertEqual(workers, before)

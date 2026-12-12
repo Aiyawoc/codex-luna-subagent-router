@@ -12,7 +12,7 @@ class ThreeTierRoutingTests(unittest.TestCase):
     def test_static_three_tier_policy_has_a_guarded_terra_option(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         policy = (ROOT / "references" / "routing-policy.md").read_text(encoding="utf-8")
-        self.assertIn("`gpt-6-luna` → `gpt-6.2-sol` → `gpt-6.2-astra`", skill)
+        self.assertIn("`gpt-6-luna` → `gpt-6.2-sol` → `gpt-6.3-astra`", skill)
         self.assertIn("luna < terra < sol < astra", policy)
         self.assertIn("GPT-6.1 Terra max", policy)
         self.assertIn("静态基准", policy)
@@ -28,7 +28,7 @@ class ThreeTierRoutingTests(unittest.TestCase):
         cases = {case["id"]: case for case in data["cases"]}
         self.assertEqual(
             cases["three-tier-auto-models"]["expected_auto_models"],
-            ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"],
+            ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
         )
         self.assertEqual(cases["luna-read-heavy-stays-luna"]["forbid_model"], "gpt-5.6-terra")
 

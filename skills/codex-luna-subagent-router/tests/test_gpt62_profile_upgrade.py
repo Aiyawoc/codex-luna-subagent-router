@@ -22,7 +22,7 @@ class ModelProfileUpgradeTests(unittest.TestCase):
         self.base = Path(temporary.name).resolve()
         self.source = self.base / "new package"
         shutil.copytree(ROOT / "assets/codex-agents", self.source / "assets/codex-agents")
-        (self.source / "VERSION").write_text("2.9.5-rc.2\n", encoding="utf-8")
+        (self.source / "VERSION").write_text("2.9.5-rc.4\n", encoding="utf-8")
         self.destination = self.base / "skills" / installer.NAME
         self.previous_assets = self.destination / "assets/codex-agents"
         self.previous_assets.mkdir(parents=True)
@@ -32,7 +32,7 @@ class ModelProfileUpgradeTests(unittest.TestCase):
             if profile.name == "terra-max.toml":
                 continue
             previous = profile.read_text(encoding="utf-8").replace("gpt-6.2-sol", "gpt-6.1-sol").replace(
-                "gpt-6.2-astra", "gpt-6-astra")
+                "gpt-6.3-astra", "gpt-6-astra")
             (self.previous_assets / profile.name).write_text(previous, encoding="utf-8")
             (self.agents / profile.name).write_text(previous, encoding="utf-8")
         (self.destination / "VERSION").write_text("2.9.5-rc.1\n", encoding="utf-8")
@@ -63,7 +63,7 @@ class ModelProfileUpgradeTests(unittest.TestCase):
         expected = {
             **{f"luna-{effort}.toml": ("gpt-6-luna", effort) for effort in ("low", "medium", "high", "xhigh", "max")},
             **{f"sol-{effort}.toml": ("gpt-6.2-sol", effort) for effort in ("medium", "high", "xhigh", "max")},
-            **{f"astra-{effort}.toml": ("gpt-6.2-astra", effort) for effort in ("high", "xhigh", "max")},
+            **{f"astra-{effort}.toml": ("gpt-6.3-astra", effort) for effort in ("high", "xhigh", "max")},
             "terra-max.toml": ("gpt-6.1-terra", "max"),
         }
         managed = {p.name for p in self.agents.glob("*.toml")} - {"user-review.toml"}
@@ -76,6 +76,26 @@ class ModelProfileUpgradeTests(unittest.TestCase):
         self.assertEqual((previous / "VERSION").read_text(encoding="utf-8"), "2.9.5-rc.1\n")
         self.assertEqual((previous / "assets/codex-agents/sol-high.toml").read_bytes(),
                          self.before_profiles["sol-high.toml"])
+        self.assert_user_data_unchanged()
+
+    def test_rc3_upgrade_changes_only_managed_astra_bindings(self):
+        (self.destination / "VERSION").write_text("2.9.5-rc.3\n", encoding="utf-8")
+        addons = self.source / "assets/codex-agents"
+        for profile in addons.glob("*.toml"):
+            previous = profile.read_bytes().replace(b"gpt-6.3-astra", b"gpt-6.2-astra")
+            (self.previous_assets / profile.name).write_bytes(previous)
+            (self.agents / profile.name).write_bytes(previous)
+        before = {p.name: p.read_bytes() for p in self.agents.glob("*.toml")}
+        cfg = self.agents.parent / "config.toml"
+        original = b'model = "gpt-6.2-astra"\nmodel_context_window = 390000\n'
+        cfg.write_bytes(original)
+        self.install()
+        changes = {p.name for p in self.agents.glob("*.toml") if before[p.name] != p.read_bytes()}
+        self.assertEqual(changes, {"astra-high.toml", "astra-xhigh.toml", "astra-max.toml"})
+        for name in changes:
+            self.assertEqual((self.agents / name).read_bytes(),
+                             before[name].replace(b"gpt-6.2-astra", b"gpt-6.3-astra"))
+        self.assertEqual(cfg.read_bytes(), original)
         self.assert_user_data_unchanged()
 
     def test_late_profile_failure_restores_every_old_profile_and_package(self):

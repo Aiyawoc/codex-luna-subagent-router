@@ -12,12 +12,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import cost_estimator
+import model_catalog
 import outcome_store as store
 import terra_policy
 import token_usage
 
 
-CURRENT_MODELS = ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra")
+CURRENT_MODELS = tuple(model_catalog.MODELS)
 MODEL_RANK = {model: index for index, model in enumerate(CURRENT_MODELS)}
 EFFORT_RANK = {name: index for index, name in enumerate(("low", "medium", "high", "xhigh", "max"))}
 SAFE_TASK_KINDS = frozenset(("leaf", "scan", "implementation", "verification"))
@@ -184,7 +185,7 @@ def collect(registry=None, usage_path=None, *, scope=None, min_candidate_passes=
         },
         "registry_diagnostics": diagnostics,
         "limitation": (
-            "Observed same-family/axes receipt-bound economics only. A review candidate is not causal evidence, "
+            "API Standard equivalents for same-family/axes receipts only. Codex plan usage and credits are separate. A review candidate is not causal evidence, "
             "not a savings claim, and never changes production routing automatically. Receipt intervals whose cumulative "
             "input exceeds the long-context threshold are excluded until request-level pricing boundaries are available."
         ),
