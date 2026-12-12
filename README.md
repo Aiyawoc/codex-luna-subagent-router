@@ -1,29 +1,98 @@
 # Agent Router
 
-**v2.9.5-rc.4** 将自动 Astra Worker 更新为 GPT-6.3，并按模型窗口和计费方式控制任务大小。查看[升级说明与预算表](docs/v2.9.5-rc.4-release-notes.md)。
-
 **简体中文** | [English](README.en.md)
 
-**保持主 Agent 不变，把适合的子任务交给成本更低、但足够完成任务的 Worker。**
+Agent Router 为 Codex 选择能完成子任务的低成本 Worker，并将最终决策和验收留给当前主 Agent。你可以按任务复杂度分派工作、限制并发，并复用已验证的结果。
 
-**Agent Router** 是一个面向 Codex 的成本优先 SubAgent 路由 Skill。它可以按任务复杂度在 **Luna / Terra / Sol / Astra + reasoning effort** 之间选择 Worker，支持整组任务规划、并发执行、验证结果校准，以及可选的主／子 Agent token 统计。Terra 当前仅提供受限的 max 经济备选。
+**预发行版 [v2.9.5-rc.4](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4)** · [复制安装提示词](#安装提示词) · [手动下载](#手动安装) · [模型与预算](#模型与上下文预算) · [发布说明](docs/v2.9.5-rc.4-release-notes.md)
 
-当前稳定版：[**v2.9.3**](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3) · [更新记录](CHANGELOG.md) · [MIT License](LICENSE)
+**稳定版 [v2.9.3](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3)** · [稳定版安装说明](https://github.com/Aiyawoc/codex-luna-subagent-router/blob/v2.9.3/README.md#快速开始) · [版本记录](CHANGELOG.md) · [MIT License](LICENSE)
 
-本RC继承 **v2.9.4-rc.2** 的 Decision Shadow 正常规划接入和30秒诊断边界；原配置仍须显式开启，Shadow不改变Worker路由。见[接入与验收](docs/v2.9.4-shadow-checkpoints.md)。
+## 本版变化
 
-v2.9.4-rc.2 新增的离线配置/上下文预检、可见终端配置、分阶段故障诊断与30秒上限继续保留；配置写入、凭据可读、API成功分开验收。见 [诊断与配置](docs/v2.9.4-rc.2-diagnostics.md)。
+- **Astra 升级到 GPT-6.3**。三个托管角色继续使用 high、xhigh、max。升级保留全部 13 个角色名称和原有路由设置。使用 ChatGPT 登录 Codex CLI 时，Astra 6.3 需要 CLI 0.177.1 或更高版本。派遣前仍要确认当前账号和客户端支持目标模型及档位。
+- **按模型与计费方式分配输入预算**。规划器在合并和派遣前检查单次输入估算，超出预算时拆分批次或标出需要缩小范围的任务。主模型和 Codex 全局窗口保持原样。
+- **分派统计可独立使用**。`delegation_stats --json` 无需开启 Token 日志采集。新安装默认关闭完整 Token 统计，升级保留原选择。
 
+## 快速开始
 
-**v2.9.3 Stable 热修复**：修复 macOS Keychain 已有凭据读取及覆盖写入时错误释放指针导致的 SIGSEGV。延续 v2.9.2 的 Decisions API Shadow、第七项安全配置引导和 2.9.1 可靠性修复，不更改实际 Worker 路由。见 [热修复说明](docs/v2.9.3-release-notes.md) 与 [验收边界](docs/v2.9.3-stable-acceptance.md)。
+### 安装提示词
 
-> **普通用户请下载 Release 中与系统和 CPU 匹配的完整包。** GitHub 自动生成的 `Source code.zip/.tar.gz` 不包含私有 Python 运行环境。v2.9.3 完整包内置 CPython 3.13.15，不依赖系统 Python、pip、uv 或 PATH。
->
-> v2.9.3 的 Host capability、structured events、PTC 与 benchmark 层保持证据优先：没有当前 Host/version 的真实证据时能力仍为 `unknown`，PTC 回退 native/direct tools；本版不宣称相对 Host default 的质量、Token、延迟或成本优势。
+将下方整段复制给本地 Codex。它会锁定 **v2.9.5-rc.4**，适用于首次安装和从旧版本升级。
 
-[主要能力](#主要能力) · [快速开始](#快速开始) · [在-codex-中使用](#在-codex-中使用) · [数据简报](#数据简报) · [配置](#配置) · [常用命令](#常用命令) · [与-visualize-配合](#与-visualize-配合) · [安全与隐私](#安全与隐私) · [文档](#文档)
+```text
+请为本机安装或升级 Agent Router（$codex-luna-subagent-router）到指定预发行版 v2.9.5-rc.4。
+https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.5-rc.4
 
-## 原生插件分发（2.9.0）
+1. 确认系统、原生 CPU 架构和目标范围。下载匹配的 router-2.9.5-rc.4-<平台> 完整包及同名 .sha256，核对文件名和 SHA-256 后解压到独立目录。不要用 latest、Source code 或插件包替代。若当前由插件接管，按本版插件迁移指南处理，避免重复安装。
+2. 用新包的 bin/router（Windows 用 bin\router.cmd）先运行 doctor --verify 和 inspect_guided_install --json。项目安装加 --project-root <项目路径> 盘点。校验失败或配置损坏时停止写入并说明原因。
+3. 未安装时用 fresh。检测到旧版时，先让我选择 upgrade 或 fresh，已指定则沿用。按范围运行 install --global 或 install --project <项目路径>，显式传 --install-mode 和所选模式。
+4. 按包内 references/codex-guided-install.md 完成引导。升级保留已有配置、明确关闭项、自定义角色、hooks 和历史账本，只补问待处理项。全新安装逐项解释并确认委派授权、路由模式、并发上限、验证结果校准、Token 统计与摘要、Default 结构化提问、可选决策服务。保留历史数据。不要自动授信、索取密钥或发起付费请求。
+5. 从实际安装路径复查 VERSION、doctor --verify、inspect_guided_install --install-mode upgrade --json 和 route_advisor context。核对 13 个托管角色，确认 astra_high、astra_xhigh、astra_max 均为 gpt-6.3-astra。按已确认的计费方式检查预算，未知用 --billing auto。不要更改主模型或全局上下文窗口。
+6. 报告版本、路径、保留的设置、各模型输入预算和未完成项。区分本地配置验证与账号实际可用性，无法确认时明确标注。
+```
+
+### 手动安装
+
+从下表下载对应的完整包和校验文件。完整包自带 CPython 3.13.15，GitHub 自动生成的源码包缺少该运行环境。另有 [SHA256SUMS](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/SHA256SUMS) 和[原生插件安装说明](skills/codex-luna-subagent-router/references/plugin-install.md)。Linux 暂无便携包，源码运行见[运行环境说明](skills/codex-luna-subagent-router/references/portable-runtime.md)。
+
+| 系统 | CPU | 完整包 | 校验文件 |
+|---|---|---|---|
+| macOS | Apple Silicon | [router-2.9.5-rc.4-macos-arm64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-arm64.tar.gz.sha256) |
+| macOS | Intel | [router-2.9.5-rc.4-macos-x64.tar.gz](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-macos-x64.tar.gz.sha256) |
+| Windows | x64 | [router-2.9.5-rc.4-windows-x64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-x64.zip.sha256) |
+| Windows | ARM64 | [router-2.9.5-rc.4-windows-arm64.zip](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip) | [SHA-256](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/download/v2.9.5-rc.4/router-2.9.5-rc.4-windows-arm64.zip.sha256) |
+
+**先校验，再解压**。以下示例在下载目录运行，其他架构请换成表中对应的文件名。校验失败时停止。
+
+macOS Apple Silicon
+
+```bash
+shasum -a 256 -c router-2.9.5-rc.4-macos-arm64.tar.gz.sha256
+```
+
+Windows x64 PowerShell
+
+```powershell
+$archive = 'router-2.9.5-rc.4-windows-x64.zip'
+$expected = (Get-Content -Raw "$archive.sha256").Trim()
+if ("$((Get-FileHash -Algorithm SHA256 $archive).Hash)  $archive" -ne $expected) {
+    throw 'SHA-256 mismatch'
+}
+```
+
+解压到独立目录，进入其中的 `codex-luna-subagent-router`，先执行以下只读检查。Windows 将 `./bin/router` 换为 `.\bin\router.cmd`。项目级安装时给盘点命令加 `--project-root <项目路径>`。
+
+```bash
+./bin/router doctor --verify
+./bin/router inspect_guided_install --json
+```
+
+根据盘点结果**只执行一条**。已有安装时先选择保留配置升级，或重新进行七项引导。项目级安装将 `--global` 换为 `--project <项目路径>`。
+
+| 安装方式 | 命令 |
+|---|---|
+| 升级现有安装 | `./bin/router install --global --install-mode upgrade` |
+| 首次安装或重新配置 | `./bin/router install --global --install-mode fresh` |
+
+按[引导指南](skills/codex-luna-subagent-router/references/codex-guided-install.md)完成待处理项。回到工作项目目录，用安装器返回的实际路径运行 `doctor --verify`、`inspect_guided_install --install-mode upgrade --json` 和 `route_advisor context`。项目级盘点仍需指定同一个 `--project-root`。如有未处理的客户端信任提示，请单独审查。
+
+## 模型与上下文预算
+
+以下单位均为 token，数值对应没有本地覆盖的默认情况。Codex 的最大窗口表示可用容量上限。Router 用默认窗口的 90% 规划，API 标准计价按单次输入判断。超过 272,000 时整次请求进入长上下文计价，因此 API Key 或未知模式还会预留 16,000，将预算限制在 256,000 以内。
+
+| Worker 模型 | Codex 默认窗口 | Codex 最大窗口 | ChatGPT 登录预算 | API Key 或未知预算 |
+|---|---:|---:|---:|---:|
+| `gpt-6-luna` | 272,000 | 872,000 | 244,800 | 244,800 |
+| `gpt-6.1-terra` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.2-sol` | 500,000 | 872,000 | 450,000 | 256,000 |
+| `gpt-6.3-astra` | 272,000 | 872,000 | 244,800 | 244,800 |
+
+运行 `bin/router route_advisor context` 查看实际预算。确认计费来源后，可加 `--billing chatgpt` 或 `--billing api_key`。命令行选项优先于 `routing.json` 中的 `context_billing`，缺省为 `auto`。ChatGPT 登录使用套餐和积分规则。预算只用于规划，运行中新增的工具返回仍可能使请求跨档。每个任务可填 `estimated_input_tokens`，遇到 `context_blocked_task_ids` 时拆小任务再规划。详见[预算示例、长上下文选项与依据](docs/v2.9.5-rc.4-release-notes.md)。
+
+[主要能力](#主要能力) · [快速开始](#快速开始) · [在 Codex 中使用](#在-codex-中使用) · [数据简报](#数据简报) · [配置](#配置) · [常用命令](#常用命令) · [与 @Visualize 配合](#与-visualize-配合) · [安全与隐私](#安全与隐私) · [文档](#文档)
+
+## 原生插件分发
 
 Release 继续提供原有 `router-*` 完整包，另外提供四个平台的 `router-plugin-*` 完整插件包。插件通过已校验解压目录的本地 marketplace 安装；不会自动启用授权、统计或信任 hooks。完整包与插件共用 Core 和现有历史账本，不应同时成为同一 scope 的生效入口。
 
@@ -61,120 +130,17 @@ Release 继续提供原有 `router-*` 完整包，另外提供四个平台的 `r
 
 Router 不会替用户切换主 Agent；它只决定是否委派以及 Worker 使用的模型/强度。两档 adaptive 的约30%/50%仍是观察目标，不是自动用量配额或已测得的收益。
 
-### 本版模型迁移与网页评分
-
-升级保留原有 13 个角色名称和路由偏好。Astra 的 high、xhigh、max 改用 `gpt-6.3-astra`，Sol 继续使用 `gpt-6.2-sol`。旧 Lead 仍可识别，旧记录按原模型统计。派遣前必须确认当前 Host 支持目标型号和档位。
-
-运行 `bin/router route_advisor context` 查看四款模型的输入预算。已确认使用 ChatGPT 登录时加 `--billing chatgpt`，使用 API Key 时加 `--billing api_key`。未确认时默认保留 API 余量。设置作用于规划和预检，保留 Codex 全局配置。
+### 经济备选与网页评分
 
 Terra max 仅适用于非 micro、有界、完全可验证、低/中失败代价、浅/中等推理的扫描、研究、复核、验证或 other 任务。它可参与 conservative 下有本地已验证失败证据的有界升级，也可参加已启用的雷达比较；不降低 Sol/Astra 的最低能力要求，不替代实施、深度调试或架构任务的原路线。静态默认与 `luna_only` 保持原边界。
 
 网页评分获取已经接入正常 `route_advisor plan`：有可立即派遣的 Worker 时，按需获取或复用 CodexRadar 的固定总分数据。功能默认关闭；`observe` 只记录，`select` 才在能力、Host证据和用户成本/档位上限内择优。它不是实时智商测量或通用多来源爬虫；数据不可用或无合格改进时保留基准。配置和数据使用条件见[雷达说明](skills/codex-luna-subagent-router/references/radar-selection.md)。
 
-### Evidence reuse
+### 证据复用
 
 委派时，Router 会优先复用 Lead 已经拿到的有效证据，而不是让每个 Worker 从头重复搜索。证据不足、过期、冲突、无法验证来源，或任务明确要求独立复核时，Worker 才重新探索对应部分。
 
 证据复用与 Worker 线程复用无关：即使创建 fresh Worker，也可以把已有证据随 Task Packet 交给它。详细字段与失效条件只在 [Task Packet](skills/codex-luna-subagent-router/references/task-packet.md#evidence-reuse) 定义。
-
-## 快速开始
-
-### 1. 推荐：让 Codex / Agent 执行安装 / 升级
-
-可以把下面这段直接发送给 Codex：
-
-```text
-请安装或升级 Agent Router（Skill ID：`$codex-luna-subagent-router`）到当前稳定版 v2.9.3：
-https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3
-
-先识别本机操作系统与 CPU 架构，下载匹配的 router-2.9.3-<platform> 完整包和校验文件。
-不要使用 GitHub 自动生成的 Source code.zip/.tar.gz 代替完整包。
-
-校验 SHA256 后，先运行包内 doctor --verify，再执行完整安装/升级。
-然后先检查目标位置是否已经安装 Agent Router：
-- 未安装：按全新安装继续。
-- 已安装：先问我是“升级安装”还是“全新安装”，不要替我默认选择。
-  - 升级安装保留并迁移已有明确配置和历史账本，只补问缺失/过期项。
-  - 全新安装重新走完整 7 项引导，但不要自动删除历史账本、备份或其它用户文件。
-
-核心 7 项按以下顺序询问，并在每一步先说明作用：
-1. 长期自动委派授权
-2. 自动路由模式
-3. 最大并发 SubAgent
-4. Verified Outcome Calibration
-5. Token 统计与完成摘要
-6. Default 模式结构化提问
-7. 决策模型：是否启用、供应商（OpenAI Decisions / TypeSafe / 本地 JEV / 兼容 HTTP）和安全 API Key 配置（默认关闭，Shadow 只观察）
-
-如需安装或迁移 hooks，请正常询问并经过客户端信任审查；不要自行授信。
-```
-
-### 2. 手动安装
-
-#### 2.1 下载正确的平台包
-
-从 [v2.9.3 Release](https://github.com/Aiyawoc/codex-luna-subagent-router/releases/tag/v2.9.3) 下载：
-
-| 系统 | CPU | 完整包 |
-|---|---|---|
-| macOS | Apple Silicon / ARM64 | `router-2.9.3-macos-arm64.tar.gz` |
-| macOS | Intel / x64 | `router-2.9.3-macos-x64.tar.gz` |
-| Windows | x64 | `router-2.9.3-windows-x64.zip` |
-| Windows | ARM64 | `router-2.9.3-windows-arm64.zip` |
-
-每个完整包都附带独立 `.sha256`，Release 中同时提供 `SHA256SUMS`。
-
-**当前不提供 Linux 便携包。** Linux 或源码开发可显式使用 Python >= 3.11，见 [便携运行环境说明](skills/codex-luna-subagent-router/references/portable-runtime.md)。
-
-#### 2.2 校验并安装
-
-macOS：
-
-```bash
-cd /解压目录/codex-luna-subagent-router
-./bin/router doctor --verify
-./bin/router inspect_guided_install --json
-# 检测到旧安装时先选择：
-bash ./install.sh --global --install-mode upgrade
-# 或全新重装并重新走完整引导：
-# bash ./install.sh --global --install-mode fresh
-```
-
-Windows：
-
-```powershell
-cd C:\解压目录\codex-luna-subagent-router
-.\bin\router.cmd doctor --verify
-.\bin\router.cmd inspect_guided_install --json
-# 检测到旧安装时先选择 upgrade 或 fresh：
-.\bin\router.cmd install --global --install-mode upgrade
-```
-
-项目级安装将 `--global` 替换为：
-
-```text
---project <项目路径>
-```
-
-安装器会保留已有路由配置、明确的 `off/false`、outcome/usage 账本、非 Router 管理的配置和其他 Agent profiles。需要安装或迁移 hooks 时仍会经过正常的用户确认与信任审查。
-
-#### 2.3 让 Codex 完成安装引导
-
-安装完成后，可以直接在 Codex 中说：
-
-```text
-请检查 Agent Router（`$codex-luna-subagent-router`）的安装状态，并按照安装引导完成所有尚未配置的选项。
-```
-
-Router 会围绕委派授权、路由策略、并发、校准与 token 统计完成引导；已明确关闭的选项不会被静默重新开启。
-
-#### 2.4 升级注意事项
-
-- 完整包可以用于新安装，也可以升级旧版本；
-- 安装器会先校验并在暂存目录准备，失败时回滚；
-- 以安装器实际输出的安装路径为准，不要假定固定安装目录；
-- 不会修改系统 Python 或 PATH；
-- 不会在 hooks 运行时下载 Python 或其它依赖。
 
 ## 在 Codex 中使用
 
@@ -190,7 +156,7 @@ $codex-luna-subagent-router 按成本优先策略完成这个任务。
 
 ## 数据简报
 
-自 v2.6.2 起提供一键统计简报：
+只查看委派进度可用 `bin/router delegation_stats --json`。需要汇总既有统计和历史记录时，可以让 Codex 生成简报。
 
 ```text
 $codex-luna-subagent-router 生成当前项目的数据简报。
@@ -232,18 +198,17 @@ ${CODEX_HOME:-$HOME/.codex}/state/codex-luna-subagent-router/reports/
 
 ## 配置
 
-首次安装或升级时，Router 可能需要确认以下选项：
+全新安装按顺序说明并确认七项设置。升级按盘点结果补问，明确选择的 `off` 和 `false` 会保留。项目配置优先于全局配置。
 
-| 设置 | 可选项 |
-|---|---|
-| **Default 模式结构化提问** | 开 / 关，取决于当前 Codex 客户端是否支持。 |
-| **长期自动委派授权** | 全局 / 当前项目 / 不安装。 |
-| **路由策略** | `luna_only` / `adaptive`。 |
-| **最大并发 SubAgent 数** | 保持当前、推荐值或自定义正整数。 |
-| **验证结果校准** | `conservative` / `off`。 |
-| **主／子 Agent token 统计** | on / off；自动 hooks 或手动采集。 |
-
-项目级设置优先于全局设置。缺失配置会询问；用户已经明确关闭的配置不会被当成“缺失”。
+| 顺序 | 设置 | 选项 |
+|---|---|---|
+| 1 | 长期自动委派授权 | 全局、当前项目或不安装长期授权 |
+| 2 | 路由模式 | `luna_only`、`adaptive`、`adaptive_aggressive` |
+| 3 | 最大并发 Worker 数 | 保留当前值、推荐值 3 或自定义正整数，遵守客户端上限 |
+| 4 | 验证结果校准 | `conservative` 或 `off` |
+| 5 | Token 统计与完成摘要 | 新装默认关闭，开启后可选 hooks 或手动采集 |
+| 6 | Default 模式结构化提问 | 根据客户端支持情况选择开或关 |
+| 7 | 决策服务 | 默认关闭，可选 Shadow 仅观察，凭据仅在本机安全配置 |
 
 ## 常用命令
 
@@ -258,6 +223,8 @@ ROUTER="/实际安装路径/codex-luna-subagent-router/bin/router"
 ```bash
 "$ROUTER" doctor --verify
 "$ROUTER" inspect_guided_install --json
+"$ROUTER" route_advisor context
+"$ROUTER" delegation_stats --json
 "$ROUTER" route_advisor stats
 "$ROUTER" token_usage stats
 "$ROUTER" turn_usage stats
@@ -314,8 +281,10 @@ Router 的统计与校准设计遵循以下边界：
 
 ## 文档
 
-面向使用者：
-
+- [v2.9.5-rc.4 模型迁移与预算示例](docs/v2.9.5-rc.4-release-notes.md)
+- [安装与升级引导](skills/codex-luna-subagent-router/references/codex-guided-install.md)
+- [Decision Shadow 检查点](docs/v2.9.4-shadow-checkpoints.md)
+- [离线检查与诊断](docs/v2.9.4-rc.2-diagnostics.md)
 - [v2.8.3 稳定版验收](docs/v2.8.3-stable-acceptance.md)
 - [v2.9.0 稳定版验收](docs/v2.9.0-stable-acceptance.md)
 - [v2.8.0 稳定版验收](docs/v2.8.0-stable-acceptance.md)

@@ -5,7 +5,7 @@
 Q2现有三项：`luna_only`保留原边界；`adaptive`直接包含主动移交独立工作包，观察目标约30%；`adaptive_aggressive`更积极移交完整工作包，目标约50%。两档共用模型白名单、能力下限和并发上限，比例不保证达成。升级保留已有模式名，不自动切激进档；需告知adaptive行为增强。历史校准适用于两档adaptive。
 
 
-安装、升级是线性任务，不创建 Worker。v2.7.0 的 Core Optimization 不依赖 Decision Engine；正式 Release 前仅使用明确选择的 PR/分支产物。
+安装或升级时不创建 Worker。安装预发行版请锁定指定的 Release 标签，校验文件名和 SHA-256 后再解压。
 
 ## 必须全量更新
 
@@ -15,7 +15,7 @@ Q2现有三项：`luna_only`保留原边界；`adaptive`直接包含主动移交
 
 2.9.5-rc.4 将三个托管 Astra 角色更新为 GPT-6.3。保留旧 Lead、历史记录、既有 routing.json 选项与 Codex 全局窗口。使用 ChatGPT 登录 Codex CLI 时，GPT-6.3 Astra 需要 0.177.1 或更新版本。安装不代表模型可用，派遣前核验当前 Host 的精确支持。
 
-安装后用 `bin/router route_advisor context` 复核窗口与预算。确认使用 ChatGPT 登录的会话用 `--billing chatgpt`，自带 API Key 用 `--billing api_key`。未知时保留默认 `auto`。详见 [工作规划](work-planning.md)。
+安装后用 `bin/router route_advisor context` 复核窗口与预算。确认使用 ChatGPT 登录的会话用 `--billing chatgpt`，自带 API Key 用 `--billing api_key`。未知时使用 `--billing auto`。命令行参数优先于 `routing.json` 的 `context_billing`。在实际安装目录复核 `VERSION`、`doctor --verify` 和 13 个托管角色，确认 `astra_high`、`astra_xhigh`、`astra_max` 使用 `gpt-6.3-astra`。详见 [工作规划](work-planning.md)。
 
 ## 安装前只读盘点与安装方式（必须先完成）
 
@@ -118,7 +118,7 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 ### 5. Token 统计与完成摘要
 
-**rc.3默认推荐关闭。** 新安装 `token_accounting=off`，使用Codex原生用量视图；只有明确需要回溯旧Token审计时选择Router hooks或手动模式。升级保持旧的明确on/off、原Hook、旧账本，不自动改变用户已有统计授权。`bin/router delegation_stats --json`不需要开启Token采集。
+**新装默认关闭。** 新安装 `token_accounting=off`，使用Codex原生用量视图；只有明确需要回溯旧Token审计时选择Router hooks或手动模式。升级保持旧的明确on/off、原Hook、旧账本，不自动改变用户已有统计授权。`bin/router delegation_stats --json`不需要开启Token采集。
 
 **作用：观察主 Agent / SubAgent 的实际 Token 用量、缓存输入、输出和 complete/partial/unavailable 状态。它独立于路由，不会因为开启统计而改变模型选择。**
 
@@ -155,7 +155,7 @@ helper 直接安全合并 `config.toml`、重新解析 TOML 并验证有效 SubA
 
 该项位于第六项；最后的第七项处理可选 API 决策供应商。
 
-### 7. 可选决策模型与供应商（本版新增）
+### 7. 可选决策模型与供应商
 
 **2.9.4 补充：** 是否允许规划入口自动调用是独立的明确选择 `automatic_checkpoints`。旧 enabled=true 不会自动开启；升级盘点会在已开启供应商但缺少该选择时补问，保留供应商、密钥引用和已有超时。向导会说明默认每24小时20次、30秒间隔、同任务同证据10分钟去重和16KiB请求上限。若用户已配置 OpenAI Keychain，可使用以下命令仅开启自动调用，不重新输入或读取密钥：
 
